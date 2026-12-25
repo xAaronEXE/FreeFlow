@@ -17,6 +17,7 @@ const capsule = $('#capsule');
 const cluster = $('#cluster');
 const micBtn = $('#micBtn');
 const hubBtn = $('#hubBtn');
+const updateBtn = $('#updateBtn');
 const micIcon = $('#micIcon');
 const micSpinner = $('#micSpinner');
 const labelPrefix = $('#labelPrefix');
@@ -49,10 +50,11 @@ function hotkeyText(combo) {
 let lastPayload = null;
 let hovering = false;
 let lastHoverSent = null;
-let flash = null; // { kind: 'ok' | 'error', latency } while an idle result or error flash is shown
+let flash = null; // { kind: 'ok' | 'error', latency, wpm } while an idle result or error flash is shown
 let flashTimer = null;
 let seenResultId = 0;
 let seenErrorId = 0;
+let lastClusterLeft = -1;
 
 function isActiveState(state) {
   return state === 'recording' || state === 'committing' || state === 'inserting';
@@ -103,6 +105,28 @@ hubBtn.addEventListener('click', (event) => {
   event.stopPropagation();
   api.openHub();
 });
+updateBtn.addEventListener('click', (event) => {
+  event.stopPropagation();
+  api.updateClick();
+});
+
+function applyUpdate(info) {
+  const data = info || {};
+  const stateName = ['available', 'current', 'checking', 'error'].includes(data.state) ? data.state : 'idle';
+  let tip = 'Check for updates';
+  if (stateName === 'available') {
+    tip = data.latest ? `Update ${data.latest} available. Click to open the release page.` : 'Update available. Click to open the release page.';
+  } else if (stateName === 'current') {
+    tip = 'FreeFlow is up to date';
+  } else if (stateName === 'checking') {
+    tip = 'Checking for updates…';
+  } else if (stateName === 'error') {
+    tip = 'Could not check for updates. Click to open FreeFlow.';
+  }
+  updateBtn.dataset.state = stateName;
+  updateBtn.title = tip;
+  updateBtn.setAttribute('aria-label', tip);
+}
 
 function endFlash() {
   flashTimer = null;
@@ -111,12 +135,23 @@ function endFlash() {
   if (lastPayload) apply(lastPayload);
 }
 
-function startFlash(kind, latency, resultId, errorId) {
+function startFlash(kind, latency, wpm, resultId, errorId) {
   if (resultId) seenResultId = resultId;
   if (errorId) seenErrorId = errorId;
-  flash = { kind, latency: latency || 0 };
+  flash = { kind, latency: latency || 0, wpm: wpm || 0 };
   if (flashTimer) clearTimeout(flashTimer);
   flashTimer = setTimeout(endFlash, kind === 'ok' ? 1400 : 1500);
+}
+
+// Tell the main process where the expanded cluster starts, so the caption card
+// can sit right next to the label pill. offsetLeft ignores the hover transform.
+function reportCluster() {
+  const left = Math.round(cluster.offsetLeft);
+  if (left === lastClusterLeft) return;
+  lastClusterLeft = left;
+  try {
+    api.barCluster(left);
+  } catch (_) {}
 }
 
 function setLabel(prefix, strong) {
@@ -143,8 +178,13 @@ function renderLabelAndIcon(payload, visual) {
     icon = ICONS.alert;
     micTitle = 'The speech model failed to load';
   } else if (visual === 'recording') {
-    setLabel('Listening', payload.handsFree ? 'hands-free' : keys);
-    micTitle = 'Stop and insert';
+    if (payload.paused) {
+      setLabel('Paused', payload.handsFree ? 'hands-free' : '');
+      micTitle = 'Resume dictation';
+    } else {
+      setLabel('Listening', payload.handsFree ? 'hands-free' : keys);
+      micTitle = 'Stop and insert';
+    }
   } else if (visual === 'committing') {
     setLabel('Transcribing…', '');
     busy = true;
@@ -154,7 +194,8 @@ function renderLabelAndIcon(payload, visual) {
     busy = true;
     micTitle = 'Cancel';
   } else if (visual === 'ok') {
-    setLabel('Inserted', flash && flash.latency ? `${flash.latency} ms` : '');
+    const detail = flash ? (flash.wpm ? `${flash.wpm} wpm` : (flash.latency ? `${flash.latency} ms` : '')) : '';
+    setLabel('Inserted', detail);
     icon = ICONS.check;
   } else if (visual === 'error') {
     const code = payload.lastError && payload.lastError.code;
@@ -198,20 +239,23 @@ function apply(payload) {
     const resultId = Number(payload.resultId) || 0;
     const errorId = Number(payload.errorId) || 0;
     if (res && resultId && resultId !== seenResultId) {
-      startFlash(res.ok === false ? 'error' : 'ok', res.ok ? res.latency_ms : 0, resultId, 0);
+      startFlash(res.ok === false ? 'error' : 'ok', res.ok ? res.latency_ms : 0, res.ok ? res.wpm : 0, resultId, 0);
     } else if (errorId && errorId !== seenErrorId) {
-      startFlash('error', 0, 0, errorId);
+      startFlash('error', 0, 0, 0, errorId);
     }
     visual = modelError ? 'error' : (flash ? flash.kind : 'idle');
   }
 
   if (modelError && connected && !isActiveState(state)) visual = 'error';
 
-  root.dataset.state = visual;
+  root.dataset.state = visual === 'recording' && payload.paused ? 'paused' : visual;
+  applyUpdate(payload.update);
   renderLabelAndIcon(payload, visual);
   updateExpanded();
+  reportCluster();
 }
 
+window.addEventListener('resize', reportCluster);
 api.onOverlay(apply);
 api.overlayReady();
-apply({ connected: false, state: 'idle', backendStatus: 'starting', model: null, hotkeys: null });
+apply({ connected: false, state: 'idle', backendStatus: 'starting', model: null, hotkeys: null, update: { state: 'idle', status: 'idle', available: false, latest: '' } });

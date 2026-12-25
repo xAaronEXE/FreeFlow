@@ -20,7 +20,7 @@ FreeFlow is an independent project. It is not affiliated with Wispr Flow. It imp
 
 ## Download
 
-- **Windows installer (v0.3.1)**: [FreeFlow-Setup-0.3.1.exe](https://github.com/xAaronEXE/FreeFlow/releases/latest) on the GitHub Releases page.
+- **Windows installer (v0.5.0)**: build it with `release.cmd` or `build-desktop.cmd` (output: `desktop\release\FreeFlow-Setup-0.5.0.exe`), or download `FreeFlow-Setup-0.5.0.exe` from the [GitHub Releases page](https://github.com/xAaronEXE/FreeFlow/releases/latest).
 - **Source code**: [github.com/xAaronEXE/FreeFlow](https://github.com/xAaronEXE/FreeFlow).
 
 The installer is not code-signed, so Windows SmartScreen may ask for confirmation. The speech model downloads once on first start (about 145 MB for `base.en`). After that, dictation works offline.
@@ -33,24 +33,44 @@ The installer is not code-signed, so Windows SmartScreen may ask for confirmatio
 </p>
 <p align="center">
   <img src="docs/screenshots/bar-recording.png" width="400" alt="FreeFlow bar while listening: red mic button and Listening hands-free label">
-  <img src="docs/screenshots/hub-home.png" width="400" alt="FreeFlow Hub: Dictate view">
+  <img src="docs/screenshots/hub-home.png" width="400" alt="FreeFlow Hub: Dictate view with words today, dictations, insert time and average pace">
+</p>
+<p align="center">
+  <img src="docs/screenshots/hub-insights.png" width="640" alt="FreeFlow Hub: Insights view with average pace, weekly recap, 8-week trend chart and your talk profile">
+</p>
+<p align="center">
+  <img src="docs/screenshots/update-popup.png" width="400" alt="FreeFlow quick update pop-up: Update v9.9.9 available with a Get update button and Dismiss">
+  <img src="docs/screenshots/hub-settings-update.png" width="400" alt="FreeFlow Hub top bar with a yellow Update v9.9.9 button and its status light">
 </p>
 
 ## What you get
 
 - **Slim right-edge bar**: a floating bar on the right side of the primary screen. At rest it is a tiny outlined capsule (about 9 × 52 px) that stays out of the way and lets mouse clicks pass through. When the mouse moves over it, it opens into a black label (`Dictate` plus your current push-to-talk keys), a tall rounded microphone button, and a small round button with a teal status dot. Click the microphone button to start or stop hands-free dictation; click the round button to open the Hub. The bar changes color and icon for listening (red), transcribing or inserting (amber), inserted (green check), and error (alert).
-- **Caption card**: a small non-interactive card that appears beside the bar while you speak. It shows the live transcript, the final text, or the error.
-- **Custom keybinds**: record any key or chord in **Shortcuts**, including modifier-only chords such as `Ctrl+Alt`. Set push-to-talk, hands-free, cancel, the short-tap threshold, and the cancel window. Keybind capture, validation, and saving work from the UI.
+- **Caption card**: a small non-interactive card that appears right next to the bar's label pill, almost touching it (6 px of visible space), while you speak. The bar tells Electron where its visible label starts, so the card stays close when the label text changes. It shows the live transcript, the final text, or the error. Settings let you pick the screen, the bar position (right edge middle, top right, bottom right) and the caption text size (small, medium, large). While hands-free recording is paused, the bar and caption show a paused state.
+- **Custom keybinds**: record any key or chord in **Shortcuts**, including modifier-only chords such as `Ctrl+Alt`. Set push-to-talk, hands-free, pause, cancel, the short-tap threshold, and the cancel window. Keybind capture, validation, and saving work from the UI.
 - **Push-to-talk**: hold the keys, speak, release. Text appears at the cursor.
-- **Hands-free**: press the hands-free keys to start, press again to stop. Double-tap push-to-talk also locks hands-free.
+- **Hands-free**: press the hands-free keys to start, press again to stop. Double-tap push-to-talk also locks hands-free. **Pause shortcut** (`Ctrl+Shift+P` by default) pauses and resumes the microphone during hands-free recording. **Stop after silence** can end hands-free recording and insert after 1.5, 2, 3 or 5 seconds of silence. **Continuous mode** starts listening again right after each insert; press the cancel key to stop.
 - **Cancel**: the cancel key discards the recording. It also stops a transcription or pending insertion before text is pasted. Clicking the bar while it is transcribing does the same.
 - **Offline speech recognition**: faster-whisper with CTranslate2. `base.en` is the default. The model runs on your computer. Nothing is uploaded. Selection lists English-only and multilingual models.
 - **Free cleanup**: removes fillers (`um`, `uh`, repeated words), resolves spoken self-corrections (`X, actually Y` -> `Y`), fixes punctuation spacing and capitalization, and expands snippets and dictionary corrections. No AI model needed. If nothing but fillers was said, FreeFlow reports "No speech detected" instead of pasting `um`.
+- **Spoken edit commands**: say `period` or `full stop`, `comma`, `question mark`, `exclamation mark` or `exclamation point`, `colon`, `semicolon`, `new line`, `new paragraph`, and `scratch that` or `delete that` (removes the last sentence). Turn this off in Settings -> Cleanup.
+- **Use last dictation again**: the result card on Dictate and each History row have an **Insert again** button. FreeFlow hides the Hub and inserts that text into the app you used before.
+- **Guided first run**: on a new install the Dictate view shows three short steps: test the microphone, press your push-to-talk keys, and start a practice dictation. You can skip the guide or open it again from Settings.
+- **Language choice and auto-detect**: pick a language in Settings or leave **Auto detect** (default). The result and History store the detected language code. English-only models work best for English; pick a multilingual model for other languages.
 - **Optional AI cleanup**: connect any OpenAI-compatible chat completions API with your own key. It is off by default. It falls back to the rule text on timeout or error. A guard rejects answers that add or repeat words beyond the raw transcript; a dictionary term may only replace one similar-sounding raw word.
-- **Dictionary and snippets**: editors in the Hub. Teach names, jargon, and exact casing. Save long replies behind spoken trigger phrases.
+- **Dictionary and snippets**: editors in the Hub. Teach names, jargon, and exact casing. Save long replies behind spoken trigger phrases. **Suggested from your history** lists names, acronyms and mixed-case terms you use often so you can add them with one click. Snippets can include variables `{date}`, `{time}`, `{day}`, `{datetime}` and `{clipboard}`, and the snippet list has a search box.
+- **Per-app rules**: in Settings -> Per-app rules, give one app its own dictionary words, snippets and insert method (`clipboard` or `type`, or keep the main method). Rules match the app name shown in History (for example `slack`, `code`, `notepad`).
+- **Export, backup and restore**: Settings -> Export & backup saves History as CSV, Insights as Markdown, or a full JSON backup (settings, dictionary, snippets, history). Restore loads a backup after a confirmation and refreshes the Hub.
+- **Update channel and check**: FreeFlow reads public releases from the GitHub repository (`xAaronEXE/FreeFlow`). It checks about 5 seconds after start and again every 6 hours, and from Settings -> Updates and the tray menu. Pick **Stable channel** (newest full release) or **Beta channel** (newest public release, including pre-releases). FreeFlow does not download or install updates by itself; it opens the GitHub release page in your browser.
+  - **Quick update pop-up**: when a newer version is found, a small card appears at the top right of the screen. It does not take keyboard focus or stop your work. **Get update** opens the release page; **Dismiss** or 12 seconds hides it. It shows at most once per version in each app session.
+  - **Update button in every Hub view**: the top bar has a button with an update icon and a status light. The light is **green** when FreeFlow is up to date, **yellow** when an update is available, and gray while checking or after a failed check. Click it to check again, or to open the release page when an update is available.
+  - **Bar and tray**: the bar has a small round update button next to the Hub button with the same green/yellow status light. The tray menu also shows **Check for updates** or **Update available (vX)**.
+- **Release gate**: run `release.cmd` (or `.venv\Scripts\python.exe scripts\release_gate.py`) to check versions, compile and run all Python tests, check JavaScript syntax, run the desktop backend check, build the core and installer, run the packaged smoke test, copy the installer to `desktop\release`, print its SHA-256, and scan the build folders with Windows Defender when available.
 - **Paste into the text box you click**: while you speak, you can click any text box, in the same window or in another normal app. When dictation ends, FreeFlow reads the focused window again and pastes the text into the text box that has focus. Known password managers stay blocked. If focus changes during the final paste step, the text stays on the clipboard instead.
 - **Password manager guard**: FreeFlow refuses to insert text into known password managers. It matches exact executable names (1Password, Bitwarden, KeePassXC, Keeper, NordPass, and others), not window titles.
-- **Local history and stats**: recent dictations, word counts, and average insert time, stored only on this PC. Audio is never saved.
+- **Local history and stats**: recent dictations, word counts, average insert time and words per minute, stored only on this PC. Audio is never saved.
+- **Words per minute**: FreeFlow times each dictation from hotkey press to release. When text lands, the bar shows `Inserted 145 wpm`, the caption shows `Inserted · 145 wpm · 412 ms`, the result card shows method, pace and insert time, each History row gets a WPM chip, and the Dictate view adds an **Avg. pace** card. A clip needs at least 3 words and 1 second of speech to get a pace value; shorter clips show insert time only. Entries saved before v0.4.0 have no timing, so pace starts with your next dictation.
+- **Insights and talk profile**: a local **Insights** view with average, median, fastest and latest pace, a 60–210 wpm scale, a chart of the last 16 timed dictations, total words, time saved (against typing at 40 wpm), day streak, a **weekly recap** with an 8-week word trend chart, a 14-day word chart, peak day, most active time of day and top apps. A **talk profile** is built with simple word counts from your saved transcripts: a short summary, traits such as `Quick pace`, `Short and direct`, `Question asker`, `Polite`, `Thinking out loud`, `Team player` or `Varied vocabulary`, plus average sentence length, question rate, filler rate from the raw transcript, vocabulary variety, polite words, hedges, top words, repeated phrases and filler words. It is rule-based, stays on this PC, and does not use an AI model. Existing history counts for totals, activity and most of the profile; only pace needs timed entries.
 - **Remote WebSocket mode**: stream audio to any service that follows the small documented wire protocol. A local fake server is included for testing.
 - **System tray**: FreeFlow runs in the Windows notification area (system tray). The tray tooltip and menu show the state. Click or double-click the tray icon to open the Hub; the tray menu starts or stops dictation, copies the last transcript, and has a **Start with Windows (system tray)** switch that stays in sync with the Settings checkbox. Closing or minimizing the Hub hides it to the tray and shows a tray notice the first time. Use **Quit FreeFlow** in the tray menu to exit fully. On Windows 11, new tray icons may sit under the `^` arrow; drag the FreeFlow icon onto the taskbar to keep it visible.
 
@@ -58,7 +78,7 @@ The installer is not code-signed, so Windows SmartScreen may ask for confirmatio
 
 ### Windows installer
 
-Download `FreeFlow-Setup-0.3.1.exe` from [GitHub Releases](https://github.com/xAaronEXE/FreeFlow/releases/latest), or build it with `build-desktop.cmd` (output: `desktop\release\FreeFlow-Setup-0.3.1.exe`). It installs the Electron app and the bundled Python speech engine. No Python or Node.js is needed on the target PC.
+Build `FreeFlow-Setup-0.5.0.exe` with `release.cmd` or `build-desktop.cmd` (output: `desktop\release\FreeFlow-Setup-0.5.0.exe`), or download it from [GitHub Releases](https://github.com/xAaronEXE/FreeFlow/releases/latest). It installs the Electron app and the bundled Python speech engine. No Python or Node.js is needed on the target PC.
 
 - The installer is not code-signed, so Windows SmartScreen may ask for confirmation.
 - On first start the speech model downloads once (about 145 MB for `base.en`) into your user cache. After that, dictation works offline.
@@ -116,8 +136,9 @@ The Python package is the speech engine for the Electron app. The CLI tools rema
 | --- | --- | --- |
 | Push-to-talk | hold `Ctrl+Alt` | Release either key to insert. A tap shorter than 0.5 s is ignored. |
 | Hands-free start/stop | `Ctrl+Alt+Space` | Or click the bar, or use the Hub button, or double-tap push-to-talk. |
+| Pause hands-free | `Ctrl+Shift+P` | During hands-free recording, pauses and resumes the microphone. |
 | Cancel | `Esc` | Discards the recording. During "Transcribing" or a pending insert it cancels the session. |
-| Open Hub | Tray icon click, or double-click | History, dictionary, snippets, shortcuts, settings. |
+| Open Hub | Tray icon click, or double-click | History, Insights, dictionary, snippets, shortcuts, settings. |
 | Start hands-free from tray | Tray menu | The Hub hides first. Click the text box you want and speak. |
 | Copy last transcript | Tray menu | Copies the last inserted text, or the newest history entry. |
 
@@ -128,31 +149,35 @@ The Python package is the speech engine for the Electron app. The CLI tools rema
 ### The floating bar and caption
 
 - **Bar**: fixed to the right side of the primary screen, vertically near the middle. It is always on top and does not take keyboard focus. The bar window is mostly transparent and click-through while idle, so it does not block apps behind it.
-  - **Idle**: a small outlined capsule (about 9 × 52 px) near the right edge, with a thin light outline and a dark translucent fill.
+  - **Idle**: a small outlined capsule (about 9 × 52 px) near the right edge, with a thin light outline and a dark translucent fill. Settings can move the bar to the top right or bottom right of the chosen screen.
   - **Mouse over**: the capsule opens into a cluster: a black pill label (`Dictate` plus your current push-to-talk keys in bold), a tall rounded dark button with a white microphone icon, and below it a small round dark button with a white ring icon and a teal badge dot at its top-right. Move the mouse away and the bar closes back to the capsule. The window takes mouse clicks only while the pointer is on the visible controls.
     - Click the **microphone button** to toggle hands-free dictation: start, stop and insert, or cancel while transcribing.
     - Click the **round button** to open the Hub.
   - **Listening**: the bar stays open. The label shows `Listening` with `hands-free` or your push-to-talk keys. The microphone button has a pulsing red outline and the badge dot turns red. Clicking the microphone button stops and inserts; the round button still opens the Hub.
   - **Transcribing / inserting**: amber outline, spinner in the microphone button, amber badge dot. The label shows `Transcribing…` or `Inserting…`.
-  - **Inserted**: green check mark for about 1.4 s, with `Inserted` and the insert time in ms.
+  - **Inserted**: green check mark for about 1.4 s, with `Inserted` and your pace in wpm (or the insert time in ms when the clip had fewer than 3 words or under 1 second of speech).
   - **Error or offline**: red outline and alert icon. A clip with only filler words shows `No speech detected`; other failures show `Not inserted`. While the engine starts the label shows `Starting…`; a fatal engine failure shows `Engine offline`; a model load failure shows `Model error`.
-- **Caption card**: sits just left of the bar. It shows `Listening` with live partial text and "Esc cancels", `Transcribing`, `Inserting`, then `Inserted · 412 ms` with the final text, or the error message. It ignores mouse input, so the bar controls keep working, and it hides itself after a short delay.
+- **Caption card**: sits right next to the bar's label pill, almost touching it, and centered on the microphone button. The bar renderer reports where its visible label starts, so the card moves closer as the label text changes. It shows `Listening` with live partial text and "Esc cancels", `Transcribing`, `Inserting`, then `Inserted · 145 wpm · 412 ms` with the final text, or the error message. It ignores mouse input, so the bar controls keep working, and it hides itself after a short delay.
 - Turn the bar off in **Settings -> Data, overlay & about -> Show floating bar**. The setting applies immediately.
 
 ### Hub views
 
-- **Dictate**: live status card with state, keycaps for the current shortcuts, and context buttons (Start hands-free, Stop & insert, Cancel). Below it: today's word count, dictation count, average insert time, the last result with a Copy button, and recent dictations.
-- **History**: searchable local history with time, app, not-inserted badge, latency, text, and per-item copy. **Clear history** asks for confirmation.
-- **Dictionary**: table of **Heard as** -> **Write as** rows with add/remove. Leave **Write as** empty to keep the word as written. Terms are sent to the speech model as hints and also replace wrong spellings during cleanup.
-- **Snippets**: **When you say** -> **Write this** rows. The spoken trigger must match the full phrase. Line breaks are kept.
-- **Shortcuts**: three shortcut cards with keycaps and Change buttons, timing sliders, a Reset to defaults button, and usage tips. Click **Change**, hold the keys, release: the chord appears in the card. Press **Save shortcuts** to apply. A conflict (same keys for push-to-talk and hands-free) is flagged before saving; the cancel key must be a single key.
+- **Dictate**: on a new install, a **Welcome to FreeFlow** guide card with three steps (test microphone, press push-to-talk keys, start practice), Skip and Finish setup. Below it: live status card with state, keycaps for the current shortcuts, and context buttons (Start hands-free, Stop & insert, Cancel). Below that: today's word count, dictation count, average insert time, average pace (words per minute, with a count of timed dictations), the last result with **Insert again** and Copy buttons (method, pace, insert time), and recent dictations with pace.
+- **History**: searchable local history with time, app, not-inserted badge, WPM chip, latency, text, and per-item **Insert again** and copy. **Clear history** asks for confirmation.
+- **Insights**: summary cards (avg. pace, words dictated, time saved, day streak), **Weekly recap** (this week, comparison with last week, streak, and 8-week word trend bars), **Your pace** (average, 60–210 wpm scale, median, fastest, latest, average words per dictation, and bars for the last 16 timed dictations), **Your talk profile** (summary, trait cards, six metrics, top words, repeated phrases, filler words), **Activity** (14-day word chart, peak day, most active time of day, peak time) and **Where you dictate** (top apps by words). With no history yet the view shows a getting-started message. A locally saved history without timing shows "No timed dictations yet" in the pace card and still fills the other cards.
+- **Dictionary**: **Suggested from your history** chips above the table; click one to add it as a row, then save. Table of **Heard as** -> **Write as** rows with add/remove. Leave **Write as** empty to keep the word as written. Terms are sent to the speech model as hints and also replace wrong spellings during cleanup.
+- **Snippets**: search box that filters rows by trigger or text, then **When you say** -> **Write this** rows. The spoken trigger must match the full phrase. Line breaks are kept. Variables `{date}`, `{time}`, `{day}`, `{datetime}` and `{clipboard}` are filled when the snippet runs.
+- **Shortcuts**: four shortcut cards (push-to-talk, hands-free, pause hands-free, cancel) with keycaps and Change buttons, timing sliders, a Reset to defaults button, and usage tips. Click **Change**, hold the keys, release: the chord appears in the card. Press **Save shortcuts** to apply. A conflict (same keys for push-to-talk and hands-free, or pause using the same keys) is flagged before saving; the cancel key must be a single key.
   - Capture accepts modifier-only chords (`Ctrl+Alt`), regular chords (`Ctrl+Shift+Space`), single keys (`F8`), and `Esc` for the cancel key. `Esc` closes the capture dialog for the two dictation shortcuts.
   - Saving restarts the global keyboard hook at once. No app restart is needed.
 - **Settings**:
-  - Speech recognition: Local & offline or Remote WebSocket; model, language, device, precision, beam size, silence filter, live preview, dictionary hints; WebSocket URL, token, and timeouts.
+  - Speech recognition: Local & offline or Remote WebSocket; model, language (including Auto detect), device, precision, beam size, silence filter, live preview, dictionary hints; WebSocket URL, token, and timeouts.
   - Microphone & insertion: input device picker with Refresh, insert method (Auto, Clipboard paste, Type as Unicode keys), restore clipboard.
-  - Cleanup: master switch, fillers, spoken corrections, capitalization, optional AI cleanup with base URL, model, API key, timeout.
-  - Data, overlay & about: history limit, save history, show floating bar, **Start FreeFlow when I sign in** (runs hidden in the system tray, installed app only), open data folder, version and engine info. Closing or minimizing the Hub keeps FreeFlow in the tray.
+  - Hands-free: stop after silence (Off, 1.5, 2, 3 or 5 seconds), continuous mode, and a link to the pause shortcut.
+  - Cleanup: master switch, fillers, spoken corrections, spoken edit commands, capitalization, optional AI cleanup with base URL, model, API key, timeout.
+  - Per-app rules: one or more app rules with an insert method, dictionary lines (`said => write`) and snippet lines (`trigger => text`).
+  - Bar & caption: screen picker, bar position (right edge, top right, bottom right), caption text size (small, medium, large).
+  - Data, overlay & about: export History CSV or Insights Markdown, back up data, restore backup, update channel (Stable or Beta), check for updates, show the setup guide again, history limit, save history, show floating bar, **Start FreeFlow when I sign in** (runs hidden in the system tray, installed app only), open data folder, version and engine info. Closing or minimizing the Hub keeps FreeFlow in the tray.
 
 All settings, dictionary rows, snippets, and shortcuts save to the same local `config.json` used by the Python core. Model or engine changes reload in the background; the model chip shows progress.
 
@@ -189,7 +214,10 @@ Error behavior:
 
 - **Local by default.** Audio goes from the microphone to memory to the local faster-whisper model. It is never written to disk and never uploaded.
 - **No screen reading.** FreeFlow reads only the foreground window title and process name, to classify the app and to block password managers. It reads the foreground window again right before inserting, so text goes to the text box that has focus then. It does not read text from other apps.
-- **History** is in `%APPDATA%\FreeFlow\history.jsonl`. Turn it off or clear it in the Hub.
+- **History** is in `%APPDATA%\FreeFlow\history.jsonl`. Turn it off or clear it in the Hub. Each new entry also stores speaking time (ms), word count and pace (wpm).
+- **Insights** are computed on this PC from that same history when the Hub asks for them. No extra files, no network calls and no AI model are used for pace or the talk profile.
+- **Backups and exports** are written only to the file you choose in the save dialog. A backup contains settings (including API keys and tokens in plain text), dictionary, snippets and history. Restore replaces them after a confirmation.
+- **Update check** sends a request to `api.github.com` for the public FreeFlow release list. It sends no audio, text, or personal data. The quick pop-up and update button show only the version and release link.
 - **Optional LLM cleanup** sends the text transcript and dictionary terms to the API endpoint you configure. Audio is not sent.
 - **Optional remote ASR** sends live audio packets to the WebSocket URL you configure.
 - **Config** is at `%APPDATA%\FreeFlow\config.json`, including any API key or WebSocket token in plain text. Protect it like any other local credential file.
@@ -200,9 +228,10 @@ Error behavior:
 
 ```
 Electron main (desktop/src/main.js)
-  ├─ Hub window     renderer/hub.html + hub.js (vanilla JS, 6 views)
+  ├─ Hub window     renderer/hub.html + hub.js (vanilla JS, 7 views)
   ├─ Bar window     renderer/bar.html + bar.js (280 × 116 transparent, click-through when idle, focusable: false)
   ├─ Caption window renderer/caption.html + caption.js (click-through)
+  ├─ Update notice  renderer/update.html + update.js (small, no focus, auto-hides)
   ├─ Tray + global IPC bridge (preload.js, context isolation + sandbox)
   └─ BackendClient (backend.js) ── stdin/stdout JSON lines ──► Python core
                                                                freeflow.bridge
@@ -228,11 +257,12 @@ Ctrl+Alt hold ──► HotkeyStateMachine ──► DictationEngine (pipeline.p
                                                            History (JSONL, local)
 ```
 
-The Electron main process starts the core (`freeflow-core.exe` in the packaged app, or `.venv\Scripts\python.exe -m freeflow.bridge` in development) and exchanges one JSON object per line: requests with an `id` and `cmd` (`status`, `config.update`, `devices.list`, `history.list`, `engine.start`, `engine.commit`, `engine.cancel`, `engine.toggle`, `hotkeys.pause`, `hotkeys.resume`), responses, and events (`ready`, `state`, `level`, `partial`, `result`, `error`, `model`, `config`, `hands_free`). The core keeps the global keyboard hook, audio capture, ASR, cleanup, and text insertion; Electron owns all windows and visuals. If the core stops, Electron restarts it up to four times in a minute.
+The Electron main process starts the core (`freeflow-core.exe` in the packaged app, or `.venv\Scripts\python.exe -m freeflow.bridge` in development) and exchanges one JSON object per line: requests with an `id` and `cmd` (`status`, `config.update`, `devices.list`, `history.list`, `insights.get`, `engine.start`, `engine.commit`, `engine.cancel`, `engine.toggle`, `engine.pause.toggle`, `text.insert`, `audio.test`, `data.export`, `data.restore`, `hotkeys.pause`, `hotkeys.resume`), responses, and events (`ready`, `state`, `level`, `partial`, `result`, `error`, `model`, `config`, `hands_free`, `paused`, `history.restored`). The core keeps the global keyboard hook, audio capture, ASR, cleanup, and text insertion; Electron owns all windows and visuals. If the core stops, Electron restarts it up to four times in a minute.
 
 | Module | Role |
 | --- | --- |
-| `freeflow/hotkey.py` | Pure push-to-talk / hands-free state machine plus the `keyboard` hook adapter. |
+| `freeflow/hotkey.py` | Pure push-to-talk / hands-free / pause state machine plus the `keyboard` hook adapter. |
+| `freeflow/commands.py` | Spoken edit commands (punctuation, new line, new paragraph, scratch that). |
 | `freeflow/bridge.py` | Headless JSON bridge for Electron: config, hotkeys, model preload, history, engine commands. |
 | `freeflow/audio.py` | `sounddevice` capture, streaming resampler, WAV packet encoder, file loader. |
 | `freeflow/asr/local.py` | Offline `faster-whisper` provider with partial previews. |
@@ -240,13 +270,14 @@ The Electron main process starts the core (`freeflow-core.exe` in the packaged a
 | `freeflow/cleanup.py` | Rule cleanup, snippets, dictionary, optional LLM cleanup, faithfulness guard. |
 | `freeflow/context.py` | Foreground app name/type/handle and restricted-app detection. |
 | `freeflow/inject.py` | Win32 clipboard, paste and Unicode typing through `SendInput`. |
-| `freeflow/pipeline.py` | Threaded session controller and event stream. |
+| `freeflow/pipeline.py` | Threaded session controller and event stream; measures speaking time and words per minute. |
+| `freeflow/insights.py` | Local pace, activity and talk profile from saved history (no network, no AI model). |
 | `freeflow/fake_ws.py` | Contract-following fake WebSocket server for tests and manual checks. |
 | `desktop/src/main.js` | Electron windows, tray, overlay state, IPC handlers, backend lifecycle, smoke mode. |
 | `desktop/src/backend.js` | Line-delimited JSON client for the Python core, with timeouts and restarts. |
 | `desktop/src/preload.js` | Narrow `contextBridge` API (`window.freeflow`). |
 | `desktop/renderer/hub.*` | Hub window markup, styles, and logic (no framework). |
-| `desktop/renderer/bar.*`, `caption.*` | Slim floating bar and caption card. |
+| `desktop/renderer/bar.*`, `caption.*`, `update.*` | Slim floating bar, caption card and quick update notice. |
 | `freeflow/cli.py` | `transcribe`, `diagnose`, `fake-server`; `run` prints how to start the Electron app. |
 | `packaging/freeflow-core.spec` | PyInstaller one-folder build of the Python core. |
 
@@ -272,8 +303,8 @@ The Electron main process starts the core (`freeflow-core.exe` in the packaged a
 ## Limitations
 
 - **Windows only** for the desktop app, hotkeys, capture, tray, and text insertion. Linux and macOS need platform layers.
-- **Bar placement is fixed** on the primary screen's right edge. Multi-monitor placement and drag-to-move are not configurable yet.
-- **No installer code signing and no auto-update.** SmartScreen may warn on first run; update by installing a newer build.
+- **Bar placement** can use the primary screen or a chosen screen at the right middle, top right or bottom right. Drag-to-move is not available.
+- **No installer code signing and no automatic update install.** SmartScreen may warn on first run. The Hub checks GitHub Releases and opens the release page; you install the newer build yourself.
 - **Elevated apps**: Windows does not allow a normal-privilege app to send `Ctrl+V` or keystrokes into an app running as administrator. Run FreeFlow as administrator if you need that, or copy from History.
 - **The keyboard hook does not see admin windows** unless FreeFlow is elevated.
 - **Insertion follows keyboard focus.** Text goes to whatever text box has focus when dictation ends, in any normal app. A known password manager is always blocked. If focus changes during the final paste step, FreeFlow copies the text to the clipboard instead of pasting.
@@ -284,6 +315,8 @@ The Electron main process starts the core (`freeflow-core.exe` in the packaged a
 - **No streaming local ASR**: the final pass starts after you release the hotkey. Latency depends on CPU and utterance length.
 - **Unsaved edits**: the Hub does not ask before closing with unsaved dictionary, snippet, shortcut, or settings changes. Use the Save button in each view.
 - **App size**: the installer and bundled Python core are large because they include CTranslate2, ONNX Runtime, and the faster-whisper stack. The speech model downloads separately.
+- **Insights are rule-based counts.** The talk profile uses simple word lists tuned for English; other languages still get pace, activity and raw counts, but fewer profile traits. Short history can make traits noisy. WPM is measured from hotkey press to release, so it includes any pause before you start speaking. A clip under 3 words or under 1 second gets no WPM value in the bar, caption, History or Insights, and shows insert time only. "Time saved" assumes typing at 40 wpm. Entries saved before v0.4.0 have no speaking time, so they do not count for pace or time saved.
+- **Per-app rules** match the app name from History (lowercase executable name, for example `slack` or `code`). They do not match window titles.
 - **No mobile apps, no meeting notetaker, no account sync.**
 
 ## Development and tests
@@ -294,20 +327,22 @@ Run the Python test suite from this folder:
 .venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-The suite has **136 checks** covering:
-- hotkey state machine (hold, short tap, double-tap lock, hands-free toggle, cancel rules including cancel while idle/processing, custom combos),
-- cleanup rules, snippets (including repeated triggers), dictionary, LLM guard (added words, repeated words, dictionary terms) and fallback,
+The suite has **187 tests** covering:
+- hotkey state machine (hold, short tap, double-tap lock, hands-free toggle, pause action in hands-free mode, cancel rules including cancel while idle/processing, custom combos),
+- cleanup rules, snippets (including repeated triggers and `{date}`, `{time}`, `{day}`, `{datetime}`, `{clipboard}` variables), dictionary, spoken edit commands (punctuation, new line/paragraph, scratch that), LLM guard (added words, repeated words, dictionary terms) and fallback,
 - app classification and the exact-executable restricted-app list,
 - WAV packet format, resampling, live capture buffering and max length,
 - WebSocket provider happy paths, padding, batching, auth failure, server errors, timeouts, connection refused, cancel, and raw protocol validation including WAV header fields,
-- pipeline success, errors, cancel, cleanup crash fallback, filler-only "No speech", history, restricted apps, and following the text box clicked while speaking (target switch, real `TextInjector` password-manager block, refresh exception fallback, and an empty snapshot from a failed foreground read keeping the start context),
+- pipeline success, errors, cancel, cleanup crash fallback, filler-only "No speech", history, restricted apps, per-app dictionary/snippets/insert method, language in results and history, hands-free auto-stop after silence, continuous mode restart, pause/resume, and following the text box clicked while speaking (target switch, real `TextInjector` password-manager block, refresh exception fallback, and an empty snapshot from a failed foreground read keeping the start context),
 - injector decisions (clipboard restore, typing fallback, non-text clipboard guard, focus guard, blocked apps),
-- config load/save, dictionary/snippet line formats, history,
-- the Electron bridge: ready event, ping/status, config persistence, hotkey conflict validation, WebSocket URL validation, model events, pause/resume, history list/clear, unknown commands, device listing, clean shutdown.
+- pipeline pace (press-to-release duration, word count and WPM in the result event and saved history),
+- insights (pace average/median/best/latest, time saved, legacy entries without timing, 20-session chart cap, 14-day activity, streaks, peak hour/period, top apps, talk profile fillers from raw speech vs. words from cleaned text, traits, repeated phrases, pronoun style, malformed entries, 8-week trends/recap, dictionary suggestions),
+- config load/save and migration, dictionary/snippet line formats, per-app rules, history (including timing fields, detected language, atomic replace), backup restore,
+- the Electron bridge: ready event, ping/status, config persistence, pause hotkey validation, WebSocket URL validation, model events, pause/resume, history list/clear, insights summary, `text.insert`, `audio.test`, `engine.pause.toggle`, `data.export`, `data.restore`, unknown commands, device listing, clean shutdown.
 
 ### Electron smoke mode
 
-`desktop` includes a hidden smoke run used for checks and UI screenshots. It launches the real windows offscreen, connects the real backend, waits for the speech model, switches through all six Hub views, opens the keybind capture dialog, captures a synthetic `Ctrl+Alt+K` chord, saves it through the UI, verifies it reaches the core config, checks the bar starts as a collapsed capsule, expands when a synthetic mouse move enters the capsule (label reads `Dictate Ctrl+Alt`, mic and Hub buttons present), and collapses when the pointer leaves, clicks the round Hub button and confirms the Hub opens, checks the Windows tray icon exists with on-screen bounds, checks the Start with Windows API responses (without writing the registry in smoke mode), confirms closing the Hub hides it to the tray while the tray stays alive, simulates live recording/transcribing/inserting/result overlay states, and writes `smoke-result.json` plus PNG captures.
+`desktop` includes a hidden smoke run used for checks and UI screenshots. It launches the real windows offscreen, connects the real backend, waits for the speech model, checks the seeded insights (pace, weekly recap, 8-week trend bars, talk profile, activity and top apps) and the Home Avg. pace card, verifies the onboarding card is hidden after setup, switches through all seven Hub views, checks 4 shortcut cards and the pause card, checks the dictionary suggestions area and snippet search filter, checks the new Settings controls (spoken commands, hands-free auto-stop and continuous mode, per-app rules, display/bar/caption options, export/backup/restore buttons, update check), opens the keybind capture dialog, captures a synthetic `Ctrl+Alt+K` chord, saves it through the UI, verifies it reaches the core config, checks the bar starts as a collapsed capsule, expands when a synthetic mouse move enters the capsule (label reads `Dictate Ctrl+Alt`, mic and Hub buttons present), and collapses when the pointer leaves, clicks the round Hub button and confirms the Hub opens, checks the Windows tray icon exists with on-screen bounds, checks the Start with Windows API responses (without writing the registry in smoke mode), confirms closing the Hub hides it to the tray while the tray stays alive, checks the update channel setting and simulates a newer release to check the always-visible Hub update button (yellow available, green up to date, idle), the bar update light and the quick update pop-up (appears, shows the version, hides on Dismiss), checks the update window preload API has only update calls, simulates live recording/paused/transcribing/inserting/result overlay states, checks caption size and paused labels, checks the caption window sits 6 px from the bar's label pill and centered on the mic button (measured from real window bounds plus the cluster offset reported by the bar renderer), checks that a simulated result shows `138 wpm` in the bar and `Inserted · 138 wpm · 412 ms` in the caption, checks the Hub-only v0.5 preload APIs are absent from the bar and caption windows, and writes `smoke-result.json` plus PNG captures.
 
 ```bat
 cd desktop
@@ -328,14 +363,25 @@ node scripts/check-backend.js
 
 It checks that a missing core path and an invalid core file report a visible fatal error instead of hanging, and that the dev core starts, answers `status`, and stops cleanly. The smoke run uses the temporary `FREEFLOW_HOME`, so it does not touch your real settings.
 
+Update channel check (no Electron window or network needed):
+
+```bat
+cd desktop
+node scripts/check-updater.js
+```
+
+It checks stable/beta release selection, pre-release ordering (for example `0.6.0` is newer than `0.6.0-rc.1`, and `0.6.0-beta.10` is newer than `0.6.0-beta.2`), release normalization, release-link validation and the GitHub request shape.
+
 ### Checks done on this PC
 
-- **136 Python tests pass** (including 11 bridge integration tests). New tests cover following the text box clicked while speaking: the insert target changes from FreeFlow to the clicked app, a clicked password manager is blocked by the real `TextInjector` guard, a failed focus refresh exception keeps the start context, and an empty context returned by a failed foreground read keeps the start context.
+- **187 Python tests pass** (including 29 new v0.5 tests in `tests/test_v05.py`). New tests cover spoken edit commands, hands-free pause/resume, auto-stop after silence, continuous mode restart, per-app dictionary/snippets/insert method, detected language in results and history, snippet variables, 8-week trends and weekly recap, dictionary suggestions, config migration and update-channel clamping, atomic history replace, backup export/restore, re-insert, microphone test and the new bridge commands. Earlier tests cover pace and insights (press-to-release timing, WPM, legacy untimed entries, streaks, activity, top apps, talk profile) and following the text box clicked while speaking (target switch, password-manager block, failed foreground read fallback). One Windows run of the suite can fault in native audio/model DLL teardown after unittest already printed `OK`; `release_gate.py` retries only that Windows fatal exit status once. The final gate run exited 0.
 - **Desktop backend lifecycle check passes**: missing core path and invalid core file emit a fatal error and clear the process; the dev core starts, answers, and stops cleanly.
-- **Windows Defender check (release gate)**: earlier unsigned PyInstaller cores from this session were quarantined by Defender's ML heuristic (`Trojan:Win32/Bearfoos.A!ml`, ThreatID 2147731250) after they had run. The engine now embeds FreeFlow version info, icon, and manifest metadata. After rebuilding, `MpCmdRun -Scan` on the build-folder core, the packaged core, and the installer reported no threats, and a Defender CustomScan of the packaged core folder reported no new detections. The earlier quarantined installers were discarded.
-- **Electron smoke run passes** with the Python dev core and again with the PyInstaller `freeflow-core.exe` inside the packaged app. It verified: backend ready, model `base.en` loaded on CPU/int8, preload bridge, restricted per-window preload APIs, six views, view switching, keybind capture modal, a captured `Ctrl+Alt+K` chord saved through UI → IPC → bridge → config, the bar capsule at rest, bar expansion on hover with the `Dictate Ctrl+Alt` label and both buttons, collapse on mouse leave, the round Hub button opening the Hub window, the Windows tray icon with on-screen bounds and click handlers, the Start with Windows API and its Settings row (shown in the packaged app, hidden in dev), the Hub closing to the tray without quitting, overlay DOM states, zero renderer console errors, and clean exit.
-- **Brand checked**: `build-brand.cmd` rebuilds the whole brand in one step: `scripts/make_brand_svgs.py` writes the SVG logos, GitHub preview, README banner, and brand sheet; `scripts/render_brand.js` (Electron offscreen) renders all 16 PNG exports; `scripts/make_icons.py` packs `brand/icons/` into `icon.png`, a nine-size `icon.ico` (16–256 px), `tray.png`, `tray@2x.png`, copies the master mark SVG to `desktop/assets/brand-mark.svg` for the Hub, and copies the Sora fonts. The icons were reviewed at 16, 24, 32, 48, 64, 128, and 256 px on dark and light surfaces. The rebuilt `FreeFlow.exe`, `freeflow-core.exe`, and `FreeFlow-Setup-0.3.1.exe` show the new tile icon and 0.3.1 version information. The packaged Hub shows the new mark (loaded from the copied master SVG) and the Sora wordmark with no CSP or console errors. The avatar, social preview, README banner, and brand sheet PNGs were reviewed.
-- **Screenshots reviewed** for Dictate (idle and live, with the new brand), History, Dictionary, Snippets, Shortcuts (normal and capture modal), Settings (including the Start with Windows row in the packaged app), the bar in idle capsule, hover, recording, transcribing and inserted states, and the caption in recording/transcribing/inserting/result states.
+- **Update channel check passes** (`node scripts/check-updater.js`): pre-release ordering (`0.6.0` > `0.6.0-rc.1` > `0.6.0-beta.10` > `0.6.0-beta.2`), Stable picks the newest full release, Beta accepts pre-releases but ignores drafts, a beta user on `0.6.0-beta.2` is offered final `0.6.0`, release URLs are restricted to the GitHub repo, and the public releases-list request shape is checked with a fake fetch. A separate live fetch from the public repository through `src/updater.js` returned `v0.3.1` for both channels before v0.5.0 was published.
+- **Release gate passed** (`release.cmd` / `scripts/release_gate.py`): versions agree at 0.5.0, `py_compile` passes (36 files), 187 Python tests pass, all desktop and renderer JS files pass `node --check`, the backend lifecycle check and updater check pass, PyInstaller builds the core, electron-builder builds `FreeFlow-Setup-0.5.0.exe`, the packaged offscreen smoke run passes, and Windows Defender folder scans report no threats for `dist-core/freeflow-core`, the packaged `win-unpacked` folder and a folder copy of the installer. The gate copies the installer and blockmap to `desktop/release`: 208,936,360 bytes, SHA-256 `3f4af5ceb289501b9f39c2caf7a09eddfd20e4e8a70e17757c7d653a680f9e64`. The installer, `FreeFlow.exe` and `freeflow-core.exe` report version 0.5.0.
+- **Windows Defender check**: earlier unsigned PyInstaller cores from the v0.3.1 session were quarantined by Defender's ML heuristic (`Trojan:Win32/Bearfoos.A!ml`, ThreatID 2147731250). The engine now embeds FreeFlow version info, icon, and manifest metadata. Final v0.5.0 folder scans are clean (see release gate above). Defender detection history shows no detections after the old December 24 20:15 builds from the earlier session.
+- **Electron smoke run passes** with the Python dev core and again with the PyInstaller core inside the packaged app. It verified: backend ready, model `base.en` loaded on CPU/int8, preload bridge, restricted per-window preload APIs (Hub-only v0.5 calls absent from bar and caption; update window has only update calls), seven views, view switching, the Home Avg. pace card, onboarding hidden after setup, Insights from 24 seeded entries (4 summary cards, 143 wpm average across 23 timed dictations, weekly recap with 3 lines, 8 weekly trend bars, talk-profile summary and 4 traits, 12 top words, 6 app rows, 14 activity bars, 16 pace bars), dictionary suggestion area, snippet search (`1 of 2` for `email`), 4 shortcut cards including pause, all new Settings controls, update channel `stable`, a simulated newer release showing the Hub update button `Update v9.9.9` (yellow/available) and Up to date (green/current) and idle states, the bar update light in matching states, the quick update pop-up (appears at top right, shows `Update v9.9.9 available`, hides on Dismiss), keybind capture modal with a captured `Ctrl+Alt+K` chord saved through UI → IPC → bridge → config, the bar capsule at rest, bar expansion on hover with the `Dictate Ctrl+Alt` label plus mic, Hub and update buttons, collapse on mouse leave, the round Hub button opening the Hub window, the Windows tray icon with on-screen bounds and click handlers, the Start with Windows API and its Settings row (shown in the packaged app, hidden in dev), the Hub closing to the tray without quitting, simulated recording/paused/transcribing/inserting/result states, caption size `large` and paused labels (`Paused` / `Paused · hands-free`), caption position (6 px visible gap to the label pill, 0 px vertical center offset), a simulated result showing `138 wpm` in the bar and `Inserted · 138 wpm · 412 ms` in the caption, microphone test IPC (simulated), zero renderer console errors, and clean exit.
+- **Brand checked**: `build-brand.cmd` rebuilds the whole brand in one step: `scripts/make_brand_svgs.py` writes the SVG logos, GitHub preview, README banner, and brand sheet; `scripts/render_brand.js` (Electron offscreen) renders all 16 PNG exports; `scripts/make_icons.py` packs `brand/icons/` into `icon.png`, a nine-size `icon.ico` (16–256 px), `tray.png`, `tray@2x.png`, copies the master mark SVG to `desktop/assets/brand-mark.svg` for the Hub, and copies the Sora fonts. The icons were reviewed at 16, 24, 32, 48, 64, 128, and 256 px on dark and light surfaces. Earlier v0.4.0 builds, and the final v0.5.0 `FreeFlow.exe`, `freeflow-core.exe` and `FreeFlow-Setup-0.5.0.exe`, show the tile icon and the correct version information. The packaged Hub shows the mark and the Sora wordmark with no CSP or console errors. The avatar, social preview, README banner, and brand sheet PNGs were reviewed.
+- **Screenshots reviewed** for Dictate (idle with the Avg. pace card, and live), History (with WPM chips), Insights (summary cards, weekly recap, 8-week trend, pace card, talk profile, top words/phrases/fillers, activity and top apps), Dictionary (with suggestions card), Snippets (including search filter), Shortcuts (normal with 4 cards and capture modal), Settings (including hands-free, per-app rules, bar & caption, export/backup and update channel), the quick update pop-up, the Hub update button in yellow and green states, the bar in idle capsule, hover (with update icon), recording, paused, transcribing and inserted (`138 wpm`) states, and the caption in recording, paused, transcribing, inserting and result (`Inserted · 138 wpm · 412 ms`) states.
 - Earlier core checks: real offline transcription of a synthetic speech clip (9.7 s audio in about 1.35 s on first try); engine end to end with the real local model and a fake capture produced cleaned text with partial previews and 368 ms release-to-insert latency; `python -m freeflow diagnose` passed microphone, clipboard, keyboard hook, and model load; Win32 clipboard round-trip and Unicode typing through `SendInput` into a focused text box.
 
 ### Not verified live here
@@ -344,7 +390,9 @@ It checks that a missing core path and an invalid core file report a visible fat
 - Hovering and clicking the bar with a real mouse (the smoke run uses synthetic mouse moves; native click-through and hover forwarding were not exercised live), clicking the tray icon or tray menu with a real mouse, and live Ctrl+V paste into an external text box clicked during dictation. Another app held the foreground focus during earlier checks. Following the focused text box, the password manager guard, and clipboard paths are unit tested; the tray icon bounds and close-to-tray behavior are checked in smoke.
 - Writing the real Windows startup list with **Start with Windows**. Smoke mode blocks registry writes. The IPC, Settings row, and tray menu checkbox are wired, but the registry entry was not set on this PC.
 - The first-time tray notice balloon was not viewed live (the smoke run does not display it).
-- Running the rebuilt installer (`FreeFlow-Setup-0.3.1.exe`) to install, check shortcuts, or uninstall was not done here. The unpacked packaged app and the installer's embedded icon and version fields were checked.
+- Running the new installer (`FreeFlow-Setup-0.5.0.exe`) to install the new version was not done here. The unpacked packaged app and the installer's icon and version fields were checked. The old installed copy was removed with its uninstaller and the new installer was copied to the Desktop for you to run.
+- Update checks live in the desktop app: the GitHub fetch, version ordering and Stable/Beta selection are checked by the updater module check and a manual public fetch, and the pop-up, button and status lights are checked in smoke with simulated update info. The real browser-opening click from the pop-up or bar, the 4-second startup check, the 15-minute retry and the 6-hour interval were not observed live. The update window's buttons were clicked only in the offscreen smoke run, so real mouse clicking on the non-focusable pop-up was not tested.
+- The caption card's on-screen distance from the bar label was measured from window bounds in the offscreen smoke run (6 px) and reviewed in screenshots; it was not viewed on a live monitor. WPM timing was checked with unit tests and simulated overlay data, not with a real microphone dictation through Electron (see above).
 - GitHub avatar and social preview upload were not done here. GitHub has no REST API for the repository social preview image, and the account avatar is a profile setting. Use `brand/github/avatar-1024.png` and `brand/github/social-preview-1280x640.png` as described in `brand/BRAND.md`.
 - Electron's native title-bar buttons (minimize, maximize, close) were not visually inspected because the smoke run captures the renderer offscreen; they use the standard Windows titleBarOverlay.
 - Elevated target apps.

@@ -123,6 +123,26 @@ class HistoryTests(unittest.TestCase):
             h = History(path, limit=10)
             self.assertEqual([e["text"] for e in h.recent()], ["ok"])
 
+    def test_timing_fields_are_saved(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            h = History(Path(tmp) / "history.jsonl", limit=10)
+            h.add("one two three", duration_ms=2000, wpm=90)
+            h.add("four five", duration_ms=3000, words=5, wpm=100)
+            recent = h.recent()
+            self.assertEqual(recent[0]["text"], "four five")
+            self.assertEqual(recent[0]["words"], 5)      # explicit count is kept
+            self.assertEqual(recent[0]["wpm"], 100)
+            self.assertEqual(recent[0]["duration_ms"], 3000)
+            self.assertEqual(recent[1]["words"], 3)      # count comes from the text
+            self.assertEqual(recent[1]["duration_ms"], 2000)
+            self.assertEqual(recent[1]["wpm"], 90)
+            # Old callers without timing still get safe defaults.
+            h.add("six seven")
+            newest = h.recent()[0]
+            self.assertEqual(newest["duration_ms"], 0)
+            self.assertEqual(newest["words"], 2)
+            self.assertEqual(newest["wpm"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

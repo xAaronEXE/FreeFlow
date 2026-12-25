@@ -24,6 +24,16 @@ function keyName(combo) {
   return first ? first.charAt(0).toUpperCase() + first.slice(1) : '';
 }
 
+function comboName(combo) {
+  const map = { ctrl: 'Ctrl', alt: 'Alt', shift: 'Shift', win: 'Win', esc: 'Esc', space: 'Space' };
+  const keys = String(combo || '').split('+').map((p) => p.trim().toLowerCase()).filter(Boolean);
+  return keys.map((key) => {
+    if (map[key]) return map[key];
+    if (/^f\d+$/.test(key)) return key.toUpperCase();
+    return key.charAt(0).toUpperCase() + key.slice(1);
+  }).join('+');
+}
+
 function apply(payload) {
   if (!payload) return;
   const state = payload.state || 'idle';
@@ -35,10 +45,17 @@ function apply(payload) {
 
   if (state === 'recording') {
     mode = 'recording';
-    label = payload.handsFree ? 'Listening · hands-free' : 'Listening';
-    text = payload.partial || (payload.handsFree ? 'Speak freely, then press the shortcut again to stop.' : 'Speak now, then release the shortcut keys.');
-    placeholder = !payload.partial;
-    hint = keyName(payload.hotkeys && payload.hotkeys.cancel) ? `${keyName(payload.hotkeys.cancel)} cancels` : '';
+    if (payload.paused) {
+      mode = 'paused';
+      label = 'Paused · hands-free';
+      text = 'Recording is paused. Press the pause shortcut again to continue.';
+      hint = comboName(payload.hotkeys && payload.hotkeys.pause) ? `${comboName(payload.hotkeys.pause)} resumes` : '';
+    } else {
+      label = payload.handsFree ? 'Listening · hands-free' : 'Listening';
+      text = payload.partial || (payload.handsFree ? 'Speak freely, then press the shortcut again to stop.' : 'Speak now, then release the shortcut keys.');
+      placeholder = !payload.partial;
+      hint = keyName(payload.hotkeys && payload.hotkeys.cancel) ? `${keyName(payload.hotkeys.cancel)} cancels` : '';
+    }
   } else if (state === 'committing') {
     mode = 'committing';
     label = 'Transcribing';
@@ -74,7 +91,10 @@ function apply(payload) {
     const res = payload.lastResult;
     if (res.ok) {
       mode = 'ok';
-      label = res.latency_ms ? `Inserted · ${res.latency_ms} ms` : 'Inserted';
+      const parts = ['Inserted'];
+      if (res.wpm) parts.push(`${res.wpm} wpm`);
+      if (res.latency_ms) parts.push(`${res.latency_ms} ms`);
+      label = parts.join(' · ');
       text = res.text || '';
     } else {
       mode = 'error';
@@ -88,6 +108,7 @@ function apply(payload) {
   }
 
   caption.dataset.mode = mode;
+  caption.dataset.size = payload.captionSize || 'medium';
   labelEl.textContent = label;
   hintEl.textContent = hint;
   textEl.textContent = text;

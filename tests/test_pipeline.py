@@ -202,12 +202,41 @@ class PipelineHappyPathTests(EngineTestCase):
             self.assertEqual(results[0]["text"], "Hello there")
             self.assertEqual(results[0]["method"], "clipboard")
             self.assertGreaterEqual(results[0]["latency_ms"], 0)
+            self.assertEqual(results[0]["words"], 2)
+            self.assertGreaterEqual(results[0]["duration_ms"], 0)
+            self.assertIn("wpm", results[0])
             entries = history.recent()
             self.assertEqual(len(entries), 1)
             self.assertEqual(entries[0]["text"], "Hello there")
             self.assertEqual(entries[0]["raw"], "um hello there")
             self.assertTrue(entries[0]["ok"])
+            self.assertEqual(entries[0]["words"], 2)
+            self.assertEqual(entries[0]["duration_ms"], results[0]["duration_ms"])
+            self.assertEqual(entries[0]["wpm"], results[0]["wpm"])
             self.assertTrue(self.captures[0].stopped)
+
+    def test_pace_is_measured_from_press_to_release(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            history = History(Path(tmp) / "history.jsonl", 10)
+            self.build(asr=FakeAsr(text="Please send the notes to the team today"), history=history)
+            self.engine.start()
+            # Pretend the user spoke for about two seconds before releasing.
+            self.engine._session.started_at = time.perf_counter() - 2.0
+            self.engine.commit()
+            self.assertTrue(self.engine.wait_idle(5.0))
+            result = [p for k, p in self.events if k == "result"][0]
+            self.assertEqual(result["text"], "Please send the notes to the team today")
+            self.assertEqual(result["words"], 8)
+            self.assertGreaterEqual(result["duration_ms"], 1900)
+            self.assertLess(result["duration_ms"], 4000)
+            self.assertGreaterEqual(result["wpm"], 120)
+            self.assertLessEqual(result["wpm"], 260)
+            entry = history.recent()[0]
+            self.assertEqual(entry["words"], 8)
+            self.assertEqual(entry["duration_ms"], result["duration_ms"])
+            self.assertEqual(entry["wpm"], result["wpm"])
+            self.assertGreater(entry["wpm"], 0)
+
 
     def test_mark_hands_free(self):
         self.build()

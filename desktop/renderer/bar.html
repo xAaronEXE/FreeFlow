@@ -23,12 +23,20 @@
           </span>
           <span class="spinner" id="micSpinner" aria-hidden="true" hidden></span>
         </button>
-        <button class="hub-btn" id="hubBtn" type="button" tabindex="-1" aria-label="Open FreeFlow" title="Open FreeFlow">
-          <span class="ring-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.6" fill="none" stroke="currentColor" stroke-width="1.9"/><circle cx="12" cy="12" r="3.6" fill="currentColor"/></svg>
-          </span>
-          <span class="badge-dot" id="badgeDot" aria-hidden="true"></span>
-        </button>
+        <div class="mini-row">
+          <button class="hub-btn" id="hubBtn" type="button" tabindex="-1" aria-label="Open FreeFlow" title="Open FreeFlow">
+            <span class="ring-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.6" fill="none" stroke="currentColor" stroke-width="1.9"/><circle cx="12" cy="12" r="3.6" fill="currentColor"/></svg>
+            </span>
+            <span class="badge-dot" id="badgeDot" aria-hidden="true"></span>
+          </button>
+          <button class="update-btn" id="updateBtn" type="button" tabindex="-1" aria-label="Check for updates" title="Check for updates" data-state="idle">
+            <span class="update-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M12 4v11"/><path d="m7.5 10.5 4.5 4.5 4.5-4.5"/><path d="M5 19.5h14"/></svg>
+            </span>
+            <span class="update-light" id="updateLight" aria-hidden="true"></span>
+          </button>
+        </div>
       </div>
     </div>
   </div>

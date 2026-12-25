@@ -14,10 +14,12 @@ import time
 import urllib.error
 import urllib.request
 from collections import Counter
+from datetime import datetime
 from difflib import SequenceMatcher
 from typing import Callable
 
-from .config import Config
+from .commands import apply_spoken_commands
+from .config import Config, app_rule_for
 from .models import Context
 
 log = logging.getLogger(__name__)
@@ -91,12 +93,37 @@ def apply_dictionary(text: str, dictionary: dict[str, str]) -> str:
     return text
 
 
-def apply_snippets(text: str, snippets: dict[str, str]) -> str:
+_VAR_RE = re.compile(r"\{([a-z_]+)\}", re.IGNORECASE)
+
+
+def snippet_variables(now: float | None = None) -> dict[str, str]:
+    """Values for {date}, {time}, {day}, {datetime} and {clipboard} in snippets."""
+    moment = datetime.fromtimestamp(time.time() if now is None else now)
+    return {
+        "date": moment.strftime("%Y-%m-%d"),
+        "time": moment.strftime("%H:%M"),
+        "day": moment.strftime("%A"),
+        "datetime": moment.strftime("%Y-%m-%d %H:%M"),
+        "clipboard": "",
+    }
+
+
+def expand_snippet_variables(text: str, variables: dict[str, str] | None = None) -> str:
+    """Replace {date}, {time}, {day}, {datetime} and {clipboard}. Unknown names stay."""
+    values = snippet_variables()
+    if variables:
+        values.update({str(k).lower(): str(v) for k, v in variables.items()})
+    return _VAR_RE.sub(lambda m: values.get(m.group(1).lower(), m.group(0)), str(text or ""))
+
+
+def apply_snippets(text: str, snippets: dict[str, str], variables: dict[str, str] | None = None) -> str:
     """Replace spoken triggers with saved text.
 
     Standalone snippet: keep saved casing and punctuation.
     Snippet inside a sentence: lowercase the first letter and drop a final
     . ! ? when more words follow (same behavior as the Wispr Flow docs).
+    Variables like {date}, {time}, {day}, {datetime} and {clipboard} are
+    filled when the snippet is used.
     """
     if not snippets or not text:
         return text
@@ -112,7 +139,7 @@ def apply_snippets(text: str, snippets: dict[str, str]) -> str:
         def replace(match: re.Match) -> str:
             before = original[:match.start()]
             after = original[match.end():]
-            value = expansion
+            value = expand_snippet_variables(expansion, variables)
             follows_text = bool(after.strip())
             preceded_text = bool(before.strip())
             if not value:
@@ -180,17 +207,27 @@ def apply_context_spacing(text: str, context: Context | None) -> str:
     return text
 
 
-def rule_clean(raw: str, cfg: Config, context: Context | None = None) -> str:
+def rule_clean(raw: str, cfg: Config, context: Context | None = None,
+               snippet_vars: dict[str, str] | None = None) -> str:
     text = (raw or "").strip()
     if not text:
         return ""
+    app_rule = app_rule_for(cfg, context.app_name if context else "")
+    dictionary = dict(cfg.dictionary or {})
+    dictionary.update(app_rule.get("dictionary") or {})
+    snippets = dict(cfg.snippets or {})
+    snippets.update(app_rule.get("snippets") or {})
     text = tidy_spacing(text)
     if cfg.remove_fillers:
         text = tidy_spacing(remove_fillers(text))
     if cfg.resolve_corrections:
         text = tidy_spacing(resolve_self_corrections(text))
-    text = tidy_spacing(apply_snippets(text, cfg.snippets))
-    text = tidy_spacing(apply_dictionary(text, cfg.dictionary))
+    if getattr(cfg, "spoken_commands", False):
+        text = tidy_spacing(apply_spoken_commands(text))
+        if not text:
+            return ""
+    text = tidy_spacing(apply_snippets(text, snippets, snippet_vars))
+    text = tidy_spacing(apply_dictionary(text, dictionary))
     if cfg.capitalize:
         text = fix_capitalization(text)
     text = tidy_spacing(text)
@@ -288,11 +325,12 @@ class TextCleaner:
     def __init__(self, transport: Transport | None = None):
         self._transport = transport
 
-    def clean(self, raw: str, cfg: Config, context: Context | None = None) -> str:
+    def clean(self, raw: str, cfg: Config, context: Context | None = None,
+              snippet_variables: dict[str, str] | None = None) -> str:
         raw = (raw or "").strip()
         if not raw or not cfg.cleanup_enabled:
             return raw
-        rule = rule_clean(raw, cfg, context)
+        rule = rule_clean(raw, cfg, context, snippet_variables)
         if not cfg.llm_enabled or not rule:
             return rule
 

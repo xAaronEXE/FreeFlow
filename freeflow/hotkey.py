@@ -22,6 +22,7 @@ class Action(str, Enum):
     LOCK = "lock"        # the hands-free combo completed during push-to-talk: keep recording
     COMMIT = "commit"    # stop recording and insert text
     CANCEL = "cancel"    # stop recording and discard audio
+    PAUSE = "pause"      # pause or resume hands-free recording
 
 
 @dataclass(frozen=True)
@@ -95,12 +96,18 @@ class HotkeyStateMachine:
         short_tap_ms: int = 500,
         cancel_window_ms: int = 1000,
         clock: Callable[[], float] = time.monotonic,
+        pause_combo: str | frozenset[str] = "",
     ):
         self.push = frozenset(push_combo) if not isinstance(push_combo, str) else parse_combo(push_combo)
         self.hands_free = (
             frozenset(hands_free_combo)
             if not isinstance(hands_free_combo, str)
             else parse_combo(hands_free_combo)
+        )
+        self.pause = (
+            frozenset(pause_combo)
+            if not isinstance(pause_combo, str)
+            else parse_combo(pause_combo)
         )
         if not self.push:
             raise ValueError("Push-to-talk hotkey must have at least one key")
@@ -171,6 +178,8 @@ class HotkeyStateMachine:
         if key == self.cancel_key:
             self._state = "idle"
             return HotkeyAction(Action.CANCEL)
+        if self.pause and first_press and key in self.pause and self.pause <= self._pressed:
+            return HotkeyAction(Action.PAUSE)
         if h_down and first_press and key in self.hands_free:
             # A fresh press completed the hands-free combo: toggle it off.
             self._state = "idle"

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; script-src 'self'">
+  <title>FreeFlow Update</title>
+  <link rel="stylesheet" href="update.css">
+</head>
+<body>
+  <div class="update-card" id="updateCard" data-state="available">
+    <span class="update-mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24"><path d="M12 4v11"/><path d="m7.5 10.5 4.5 4.5 4.5-4.5"/><path d="M5 19.5h14"/></svg>
+    </span>
+    <div class="update-copy">
+      <strong id="updateTitle">Update available</strong>
+      <span id="updateText">A new version of FreeFlow is ready.</span>
+    </div>
+    <div class="update-actions">
+      <button class="update-get" id="updateGet" type="button">Get update</button>
+      <button class="update-close" id="updateDismiss" type="button" aria-label="Dismiss update notice" title="Dismiss">×</button>
+    </div>
+  </div>
+  <script src="update.js"></script>
+</body>
+</html>

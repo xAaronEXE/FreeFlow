@@ -26,7 +26,7 @@ log = logging.getLogger("freeflow.bridge")
 
 
 def _hotkey_sig(cfg) -> tuple:
-    return (cfg.hotkey, cfg.hands_free_hotkey, cfg.cancel_key, cfg.short_tap_ms, cfg.cancel_window_ms)
+    return (cfg.hotkey, cfg.hands_free_hotkey, cfg.pause_hotkey, cfg.cancel_key, cfg.short_tap_ms, cfg.cancel_window_ms)
 
 
 def _asr_sig(cfg) -> tuple:
@@ -147,6 +147,7 @@ class Bridge:
         return self._machine_cls(
             cfg.hotkey, cfg.hands_free_hotkey, cfg.cancel_key,
             short_tap_ms=cfg.short_tap_ms, cancel_window_ms=cfg.cancel_window_ms,
+            pause_combo=cfg.pause_hotkey,
         )
 
     def _local_params(self, cfg) -> tuple:
@@ -192,6 +193,8 @@ class Bridge:
                 self.engine.commit()
             elif action.kind == self._Action.CANCEL:
                 self.engine.cancel()
+            elif action.kind == self._Action.PAUSE:
+                self.engine.toggle_pause()
         except Exception:
             log.exception("Hotkey handling failed")
 
@@ -238,6 +241,7 @@ class Bridge:
             "platform": platform.platform(),
             "config": self.config.to_dict(),
             "state": self.engine.state.value,
+            "paused": self.engine.paused,
             "model": dict(self._model_info),
             "hotkeys_paused": self._hotkeys_paused,
             "hotkeys_started": self._hotkeys_started,
@@ -285,17 +289,23 @@ class Bridge:
         push = self._parse_combo(new_cfg.hotkey)
         hand = self._parse_combo(new_cfg.hands_free_hotkey)
         cancel = self._parse_combo(new_cfg.cancel_key)
+        pause_raw = (new_cfg.pause_hotkey or "").strip()
+        pause = self._parse_combo(pause_raw) if pause_raw else frozenset()
         if not push:
             raise ValueError("Push-to-talk keybind is empty.")
         if not hand:
             raise ValueError("Hands-free keybind is empty.")
         if push == hand:
             raise ValueError("Push-to-talk and hands-free keybinds must be different.")
+        if pause and (pause == push or pause == hand):
+            raise ValueError("Pause shortcut must be different from push-to-talk and hands-free.")
         if len(cancel) != 1:
             raise ValueError("Cancel key must be one key (for example esc or F8).")
         if new_cfg.asr_provider == "websocket" and not new_cfg.ws_url.strip():
             raise ValueError("WebSocket URL is required for Remote ASR.")
+        return self._apply_config(new_cfg)
 
+    def _apply_config(self, new_cfg) -> dict:
         old = self.config
         hotkeys_changed = _hotkey_sig(old) != _hotkey_sig(new_cfg)
         asr_changed = _asr_sig(old) != _asr_sig(new_cfg)
@@ -360,6 +370,65 @@ class Bridge:
         self.history.clear()
         self.emit("history", {"cleared": True})
         return {"cleared": True}
+
+    def _cmd_insights_get(self, args) -> dict:
+        from .insights import build_insights
+
+        return build_insights(self.history.recent(5000), dictionary=self.config.dictionary)
+
+    def _cmd_text_insert(self, args) -> dict:
+        text = str(args.get("text") or "")
+        if not text.strip():
+            raise ValueError("No text to insert.")
+        if len(text) > 200000:
+            raise ValueError("Text is too long to insert.")
+        cfg = self.config
+        terms = [str(v).strip() for v in cfg.dictionary.values() if str(v).strip()]
+        context = self.collector.snapshot(terms)
+        from .config import app_rule_for
+
+        rule = app_rule_for(cfg, context.app_name)
+        method = rule.get("insert_method") or cfg.insert_method
+        result = self.injector.insert(
+            text, context, method=method, restore=cfg.restore_clipboard,
+            paste_delay_ms=cfg.paste_delay_ms, restore_delay_ms=cfg.restore_delay_ms,
+        )
+        return {"ok": bool(result.ok), "method": result.method, "message": result.message}
+
+    def _cmd_audio_test(self, args) -> dict:
+        from .audio import test_microphone
+
+        try:
+            seconds = float(args.get("seconds", 1.0) or 1.0)
+        except (TypeError, ValueError):
+            seconds = 1.0
+        return test_microphone(self.config.input_device, seconds=seconds)
+
+    def _cmd_engine_pause_toggle(self, args) -> dict:
+        paused = self.engine.toggle_pause()
+        return {"ok": paused is not None, "paused": bool(paused)}
+
+    def _cmd_data_export(self, args) -> dict:
+        import time
+
+        return {
+            "app": self.APP_NAME, "version": self.__version__, "exported_at": int(time.time()),
+            "config": self.config.to_dict(), "history": self.history.recent(5000),
+        }
+
+    def _cmd_data_restore(self, args) -> dict:
+        data = args.get("data")
+        if not isinstance(data, dict) or not isinstance(data.get("config"), dict):
+            raise ValueError("Backup is missing settings.")
+        entries = data.get("history") or []
+        if not isinstance(entries, list):
+            raise ValueError("Backup history must be a list.")
+        new_cfg = self._Config.from_dict(data["config"])
+        new_cfg.normalize()
+        result = self._apply_config(new_cfg)
+        count = self.history.replace(entries)
+        self.emit("history", {"restored": True, "count": count})
+        return {"restored": True, "config": result["config"], "history_count": count}
 
     def _cmd_engine_start(self, args) -> dict:
         started = self.engine.start(hands_free=bool(args.get("hands_free", True)))

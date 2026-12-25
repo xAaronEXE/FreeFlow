@@ -82,6 +82,7 @@ html, body {
 .label strong[hidden] { display: none; }
 
 .buttons { display: flex; flex-direction: column; align-items: center; gap: 5px; }
+.mini-row { display: flex; align-items: center; justify-content: center; gap: 5px; }
 
 .mic-btn {
   position: relative;
@@ -126,7 +127,7 @@ html, body {
 .spinner[hidden] { display: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-.hub-btn {
+.hub-btn, .update-btn {
   position: relative;
   width: 30px;
   height: 30px;
@@ -142,11 +143,28 @@ html, body {
   box-shadow: 0 6px 16px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.14);
   transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
 }
-.hub-btn:hover { background: #3d3d3d; border-color: rgba(255, 255, 255, 0.24); }
-.hub-btn:active { transform: scale(0.94); }
-.hub-btn:focus { outline: none; }
+.hub-btn:hover, .update-btn:hover { background: #3d3d3d; border-color: rgba(255, 255, 255, 0.24); }
+.hub-btn:active, .update-btn:active { transform: scale(0.94); }
+.hub-btn:focus, .update-btn:focus { outline: none; }
 .ring-icon { display: flex; align-items: center; justify-content: center; }
 .ring-icon svg { width: 17px; height: 17px; display: block; }
+.update-icon { display: flex; align-items: center; justify-content: center; }
+.update-icon svg { width: 15px; height: 15px; display: block; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.update-light {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #6f7a90;
+  box-shadow: 0 0 0 1.5px rgba(18, 18, 19, 0.92);
+  transition: background 0.18s ease, box-shadow 0.18s ease;
+}
+.update-btn[data-state="current"] .update-light { background: #3ddc97; box-shadow: 0 0 0 1.5px rgba(18, 18, 19, 0.92), 0 0 7px rgba(61, 220, 151, 0.8); }
+.update-btn[data-state="available"] { border-color: rgba(255, 190, 100, 0.6); color: #ffe0ab; }
+.update-btn[data-state="available"] .update-light { background: #ffc766; box-shadow: 0 0 0 1.5px rgba(18, 18, 19, 0.92), 0 0 8px rgba(255, 199, 102, 0.9); }
+.update-btn[data-state="error"] .update-light { background: #8b96ab; }
 
 .badge-dot {
   position: absolute;
@@ -174,6 +192,12 @@ html, body {
 }
 .bar-root[data-state="recording"] .badge-dot { background: #ff5d73; box-shadow: 0 0 0 1.5px rgba(18, 18, 19, 0.92), 0 0 8px rgba(255, 93, 115, 0.8); }
 .bar-root[data-state="recording"] .hub-btn .ring-icon { color: #ffd3d9; }
+
+.bar-root[data-state="paused"] .mic-btn {
+  background: #393022;
+  border-color: rgba(255, 190, 110, 0.65);
+}
+.bar-root[data-state="paused"] .badge-dot { background: #ffb454; box-shadow: 0 0 0 1.5px rgba(18, 18, 19, 0.92), 0 0 8px rgba(255, 180, 84, 0.75); }
 
 .bar-root[data-state="committing"] .mic-btn,
 .bar-root[data-state="inserting"] .mic-btn {

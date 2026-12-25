@@ -231,10 +231,20 @@ class AudioCapture:
         self._last_level_emit = 0.0
         self._max_fired = False
         self._recording = False
+        self._paused = False
         self._device_index: int | None = None
         self.error: str | None = None
 
     # -- public API ------------------------------------------------------
+    @property
+    def paused(self) -> bool:
+        return self._paused
+
+    def set_paused(self, paused: bool) -> None:
+        """Pause or resume: paused audio is not recorded or sent anywhere."""
+        with self._lock:
+            self._paused = bool(paused)
+
     def start(self) -> None:
         try:
             import sounddevice as sd
@@ -337,6 +347,7 @@ class AudioCapture:
         self._chunk_index = 0
         self._last_level_emit = 0.0
         self._max_fired = False
+        self._paused = False
         self.error = None
 
     def _audio_callback(self, indata, frames, time_info, status) -> None:
@@ -354,7 +365,7 @@ class AudioCapture:
     def _process_block(self, block: np.ndarray) -> None:
         now = time.monotonic()
         with self._lock:
-            if not self._recording:
+            if not self._recording or self._paused:
                 return
             self._audio = np.concatenate([self._audio, block]) if self._audio.size else block.copy()
             self._samples_16k += block.size
@@ -388,3 +399,25 @@ class AudioCapture:
                 self.on_max_duration()
             except Exception:
                 log.exception("on_max_duration callback failed")
+
+
+def test_microphone(device_spec: int | str | None = None, seconds: float = 1.0) -> dict:
+    """Record a short sample and return the loudest level, for the welcome guide."""
+    seconds = max(0.5, min(2.0, float(seconds or 1.0)))
+    peak = {"value": 0.0}
+
+    def on_level(level: float) -> None:
+        peak["value"] = max(peak["value"], float(level))
+
+    capture = AudioCapture(device=device_spec, max_seconds=max(2, int(seconds) + 1), on_level=on_level)
+    try:
+        capture.start()
+        time.sleep(seconds)
+        capture.stop()
+        return {"ok": True, "level": round(min(1.0, peak["value"]), 3), "seconds": seconds, "error": ""}
+    except Exception as exc:
+        try:
+            capture.close()
+        except Exception:
+            pass
+        return {"ok": False, "level": 0.0, "seconds": seconds, "error": str(exc)}

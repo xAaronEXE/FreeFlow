@@ -34,15 +34,62 @@ def config_path() -> Path:
     return app_data_dir() / "config.json"
 
 
+def app_key(app_name: str) -> str:
+    """Normalize an app name to the key used in per-app rules (exe stem, lowercase)."""
+    name = str(app_name or "").strip().lower().replace("/", "\\").rsplit("\\", 1)[-1]
+    return name[:-4] if name.endswith(".exe") else name
+
+
+def normalize_app_rules(rules: Any) -> dict[str, dict[str, Any]]:
+    """Keep only valid per-app overrides: dictionary, snippets and insert method."""
+    result: dict[str, dict[str, Any]] = {}
+    if not isinstance(rules, dict):
+        return result
+    for raw_name, raw_rule in rules.items():
+        name = app_key(raw_name)
+        if not name or not isinstance(raw_rule, dict):
+            continue
+        clean: dict[str, Any] = {}
+        dictionary = raw_rule.get("dictionary")
+        if isinstance(dictionary, dict):
+            entries = {str(k).strip()[:60]: str(v).strip()[:60]
+                       for k, v in dictionary.items() if str(k).strip() and str(v).strip()}
+            if entries:
+                clean["dictionary"] = entries
+        snippets = raw_rule.get("snippets")
+        if isinstance(snippets, dict):
+            entries = {str(k).strip()[:60]: str(v).strip()[:2000]
+                       for k, v in snippets.items() if str(k).strip() and str(v).strip()}
+            if entries:
+                clean["snippets"] = entries
+        method = str(raw_rule.get("insert_method") or "").strip().lower()
+        if method in ("clipboard", "type"):
+            clean["insert_method"] = method
+        if clean:
+            result[name] = clean
+    return result
+
+
+def app_rule_for(cfg: "Config", app_name: str) -> dict[str, Any]:
+    """Return the per-app rule for an app name, or an empty dict."""
+    rule = (getattr(cfg, "app_rules", None) or {}).get(app_key(app_name))
+    return rule if isinstance(rule, dict) else {}
+
+
 @dataclass
 class Config:
     # Hotkeys
     hotkey: str = "ctrl+alt"                # push-to-talk, hold to record
     hands_free_hotkey: str = "ctrl+alt+space"
+    pause_hotkey: str = "ctrl+shift+p"      # pause or resume hands-free recording
     cancel_key: str = "esc"
     short_tap_ms: int = 500                 # shorter push-to-talk tap is ignored
     cancel_window_ms: int = 1000            # another key early in push-to-talk cancels
     max_record_seconds: int = 120
+
+    # Hands-free behaviour
+    hands_free_auto_stop_ms: int = 0        # 0 = off; stop after this much silence
+    hands_free_continuous: bool = False     # listen again after each insert
 
     # Audio
     input_device: int | str | None = None   # None = system default
@@ -68,6 +115,7 @@ class Config:
     cleanup_enabled: bool = True
     remove_fillers: bool = True
     resolve_corrections: bool = True
+    spoken_commands: bool = True            # "period", "new line", "scratch that"
     capitalize: bool = True
     llm_enabled: bool = False
     llm_base_url: str = "https://api.openai.com/v1"
@@ -78,6 +126,7 @@ class Config:
     # Personalization
     dictionary: dict[str, str] = field(default_factory=dict)
     snippets: dict[str, str] = field(default_factory=dict)
+    app_rules: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     # Text insertion
     insert_method: str = "auto"             # auto | clipboard | type
@@ -89,6 +138,11 @@ class Config:
     history_enabled: bool = True
     history_limit: int = 500
     show_overlay: bool = True
+    display_id: str = ""                    # "" = primary display
+    bar_position: str = "right"             # right | top-right | bottom-right
+    caption_size: str = "medium"            # small | medium | large
+    onboarding_done: bool = False
+    update_channel: str = "stable"           # stable | prerelease
 
     version: int = 1
 
@@ -103,6 +157,9 @@ class Config:
         cfg = cls()
         if not isinstance(data, dict):
             return cfg
+        # Existing installs from before the welcome guide exist: do not show it.
+        if data and "onboarding_done" not in data:
+            cfg.onboarding_done = True
         valid = {f.name: f for f in dataclasses.fields(cls)}
         for key, value in data.items():
             f = valid.get(key)
@@ -113,6 +170,9 @@ class Config:
                 if key in ("dictionary", "snippets"):
                     if isinstance(value, dict):
                         setattr(cfg, key, {str(k): str(v) for k, v in value.items()})
+                elif key == "app_rules":
+                    if isinstance(value, dict):
+                        setattr(cfg, key, value)
                 elif isinstance(current, bool):
                     setattr(cfg, key, bool(value))
                 elif isinstance(current, int) and not isinstance(current, bool):
@@ -137,6 +197,17 @@ class Config:
             self.device = "cpu"
         if self.insert_method not in ("auto", "clipboard", "type"):
             self.insert_method = "auto"
+        if self.bar_position not in ("right", "top-right", "bottom-right"):
+            self.bar_position = "right"
+        if self.caption_size not in ("small", "medium", "large"):
+            self.caption_size = "medium"
+        if self.update_channel not in ("stable", "prerelease"):
+            self.update_channel = "stable"
+        self.pause_hotkey = str(self.pause_hotkey or "").strip()
+        self.display_id = str(self.display_id or "").strip()
+        self.app_rules = normalize_app_rules(self.app_rules)
+        auto_stop = int(self.hands_free_auto_stop_ms or 0)
+        self.hands_free_auto_stop_ms = 0 if auto_stop < 800 else min(15000, auto_stop)
         self.short_tap_ms = max(150, min(2000, self.short_tap_ms))
         self.cancel_window_ms = max(0, min(5000, self.cancel_window_ms))
         self.max_record_seconds = max(5, min(300, self.max_record_seconds))

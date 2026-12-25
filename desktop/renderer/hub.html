@@ -29,6 +29,10 @@
         <span>History</span>
         <span class="nav-badge" id="historyBadge" hidden>0</span>
       </button>
+      <button class="nav-item" type="button" data-view="insights">
+        <svg viewBox="0 0 24 24"><path d="M3 12h4l2.5-6 4 12 2.5-6H21"/></svg>
+        <span>Insights</span>
+      </button>
       <button class="nav-item" type="button" data-view="dictionary">
         <svg viewBox="0 0 24 24"><path d="M5 4.5h9.5a2.5 2.5 0 0 1 2.5 2.5v12.5H7.5A2.5 2.5 0 0 1 5 17V4.5Z"/><path d="M5 17a2.5 2.5 0 0 1 2.5-2.5H17"/><path d="M9 8.5h4.5"/></svg>
         <span>Dictionary</span>
@@ -68,6 +72,11 @@
       <div class="engine-pill" id="enginePill" data-state="loading">
         <span class="dot"></span><span id="enginePillText">Starting engine…</span>
       </div>
+      <button class="update-btn-top" id="updateButton" type="button" title="Check for updates" data-state="idle" aria-label="Check for updates">
+        <span class="update-icon-top" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 4v11"/><path d="m7.5 10.5 4.5 4.5 4.5-4.5"/><path d="M5 19.5h14"/></svg></span>
+        <span id="updateButtonText">Check updates</span>
+        <span class="update-dot" aria-hidden="true"></span>
+      </button>
     </div>
 
     <div class="content" id="content">
@@ -78,6 +87,35 @@
           <div>
             <h1>Dictate</h1>
             <p class="sub">Click a text box and speak. FreeFlow types into the box you clicked.</p>
+          </div>
+        </div>
+
+        <div class="card onboarding-card" id="onboardingCard" hidden>
+          <div class="card-head">
+            <div class="card-title">Welcome to FreeFlow</div>
+            <button class="link-btn" id="onboardingSkip" type="button">Skip</button>
+          </div>
+          <p class="hint">Three quick steps to check that dictation works on this PC.</p>
+          <div class="onboarding-steps">
+            <div class="onboarding-step" id="stepMic">
+              <span class="step-num">1</span>
+              <div class="step-copy"><strong>Check your microphone</strong><span class="hint" id="micTestResult">Speak normally and click Test microphone.</span></div>
+              <button class="btn ghost small" id="testMicBtn" type="button">Test microphone</button>
+            </div>
+            <div class="onboarding-step" id="stepKeys">
+              <span class="step-num">2</span>
+              <div class="step-copy"><strong>Try your push-to-talk keys</strong><span class="hint" id="hotkeyTestResult">Hold your push-to-talk keys now.</span></div>
+              <span class="step-keys" id="hotkeyTestKeys"></span>
+            </div>
+            <div class="onboarding-step" id="stepPractice">
+              <span class="step-num">3</span>
+              <div class="step-copy"><strong>Say a sentence</strong><span class="hint" id="practiceResult">Click Start practice, then speak. FreeFlow hides this window and inserts into the app behind it.</span></div>
+              <button class="btn ghost small" id="practiceBtn" type="button">Start practice</button>
+            </div>
+          </div>
+          <div class="onboarding-foot">
+            <button class="btn primary small" id="onboardingDone" type="button">Finish setup</button>
+            <span class="hint">You can run this guide again from Settings.</span>
           </div>
         </div>
 
@@ -118,6 +156,11 @@
             <strong id="statSpeed">—</strong>
             <span class="stat-hint">From release to text</span>
           </div>
+          <div class="stat">
+            <span class="stat-label">Avg. pace</span>
+            <strong><span id="statPace">—</span><span class="stat-unit" id="statPaceUnit" hidden>wpm</span></strong>
+            <span class="stat-hint" id="statPaceHint">Starts with your next dictation</span>
+          </div>
         </div>
 
         <div class="card result-card" id="resultCard" hidden>
@@ -125,6 +168,7 @@
             <div class="card-title"><span class="mini-dot ok" id="resultDot"></span><span id="resultTitle">Last dictation</span></div>
             <div class="result-actions">
               <span class="chip" id="resultChip"></span>
+              <button class="btn small ghost" id="reinsertResult" type="button" title="Insert this text into the app you used before">Insert again</button>
               <button class="btn small ghost" id="copyResult" type="button">Copy</button>
             </div>
           </div>
@@ -160,6 +204,18 @@
         <div class="history-list" id="historyList"></div>
       </section>
 
+      <!-- ============================== INSIGHTS ============================== -->
+      <section class="view" id="view-insights" aria-label="Insights">
+        <div class="view-head">
+          <div>
+            <h1>Insights</h1>
+            <p class="sub">Your dictation pace, habits and talk profile. Built on this PC from your saved history.</p>
+          </div>
+          <span class="local-pill">On this PC only</span>
+        </div>
+        <div id="insightsBody"></div>
+      </section>
+
       <!-- ============================== DICTIONARY ============================== -->
       <section class="view" id="view-dictionary" aria-label="Dictionary">
         <div class="view-head">
@@ -168,6 +224,14 @@
             <p class="sub">Teach FreeFlow names and words it should spell your way.</p>
           </div>
           <button class="btn primary" id="saveDictionary" type="button">Save dictionary</button>
+        </div>
+        <div class="card suggestions-card">
+          <div class="card-head">
+            <div class="card-title">Suggested from your history</div>
+            <span class="chip" id="dictSuggestionsCount">0</span>
+          </div>
+          <p class="hint">Names and terms you use often that are not in your dictionary yet. Click one to add it, then save.</p>
+          <div class="suggest-list" id="dictSuggestions"></div>
         </div>
         <div class="card">
           <div class="row-head dict-grid">
@@ -191,6 +255,13 @@
           </div>
           <button class="btn primary" id="saveSnippets" type="button">Save snippets</button>
         </div>
+        <div class="toolbar">
+          <div class="search">
+            <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>
+            <input id="snippetSearch" type="search" placeholder="Search snippets…" autocomplete="off" spellcheck="false">
+          </div>
+          <span class="count" id="snippetCount"></span>
+        </div>
         <div class="card">
           <div class="row-head snip-grid">
             <span>When you say</span><span>Write this</span><span></span>
@@ -198,7 +269,7 @@
           <div class="rows" id="snippetRows"></div>
           <div class="rows-foot">
             <button class="btn ghost small" id="addSnippetRow" type="button">+ Add snippet</button>
-            <span class="hint">The spoken trigger must match the full phrase. Use line breaks inside the text if you like.</span>
+            <span class="hint">The spoken trigger must match the full phrase. Use line breaks inside the text if you like. Variables: <span class="mono">{date}</span>, <span class="mono">{time}</span>, <span class="mono">{day}</span>, <span class="mono">{datetime}</span>, <span class="mono">{clipboard}</span>.</span>
           </div>
         </div>
       </section>
@@ -249,6 +320,7 @@
             <li><strong>Hold</strong> push-to-talk, speak, then release. FreeFlow inserts the text after a short pause.</li>
             <li><strong>Hands-free:</strong> press the hands-free keys to start, then press them again to stop and insert.</li>
             <li><strong>Double-tap</strong> push-to-talk to lock hands-free recording without holding the keys.</li>
+            <li><strong>Pause:</strong> press the pause shortcut during hands-free recording to pause or resume the microphone.</li>
             <li><strong>Cancel:</strong> press the cancel key while recording, or while FreeFlow is still transcribing, to discard the text.</li>
             <li>If the hands-free shortcut starts with the push-to-talk keys, for example <span class="mono">Ctrl+Alt</span> and <span class="mono">Ctrl+Alt+Space</span>, keep holding the shared keys and tap the last key.</li>
           </ul>
@@ -376,11 +448,36 @@
         </div>
 
         <div class="card settings-card">
+          <div class="card-title spaced">Hands-free</div>
+          <div class="grid-2">
+            <div class="field">
+              <label class="field-label" for="handsFreeAutoStop">Stop after silence</label>
+              <select id="handsFreeAutoStop">
+                <option value="0">Off</option>
+                <option value="1500">After 1.5 seconds of silence</option>
+                <option value="2000">After 2 seconds of silence</option>
+                <option value="3000">After 3 seconds of silence</option>
+                <option value="5000">After 5 seconds of silence</option>
+              </select>
+              <span class="hint">Hands-free recording stops and inserts after you pause.</span>
+            </div>
+            <div class="field">
+              <span class="field-label">Pause shortcut</span>
+              <span class="hint">Set the pause shortcut in <button class="link-btn" id="gotoPauseShortcut" type="button">Shortcuts</button>. During hands-free recording it pauses and resumes the microphone.</span>
+            </div>
+          </div>
+          <div class="checks">
+            <label class="check"><input type="checkbox" id="handsFreeContinuous"><span><strong>Continuous mode</strong><small>After each insert, FreeFlow starts listening again. Press the cancel key to stop.</small></span></label>
+          </div>
+        </div>
+
+        <div class="card settings-card">
           <div class="card-title spaced">Cleanup</div>
           <div class="checks">
             <label class="check"><input type="checkbox" id="cleanupEnabled"><span><strong>Clean up transcripts</strong><small>Master switch for all text cleanup below.</small></span></label>
             <label class="check"><input type="checkbox" id="removeFillers"><span><strong>Remove filler words</strong><small>Drops “um”, “uh”, “you know” and similar.</small></span></label>
             <label class="check"><input type="checkbox" id="resolveCorrections"><span><strong>Resolve spoken corrections</strong><small>“Meet at 6, actually 7” becomes “Meet at 7”.</small></span></label>
+            <label class="check"><input type="checkbox" id="spokenCommands"><span><strong>Use spoken edit commands</strong><small>Say “period”, “comma”, “new line”, “new paragraph” or “scratch that”.</small></span></label>
             <label class="check"><input type="checkbox" id="capitalize"><span><strong>Fix capitalization</strong><small>Capitalize sentences and the word “I”.</small></span></label>
           </div>
           <div class="divider"></div>
@@ -412,6 +509,43 @@
         </div>
 
         <div class="card settings-card">
+          <div class="card-title spaced">Per-app rules</div>
+          <p class="hint">Different words, snippets or insert method for one app. Use the app name shown in History or on the app’s executable, for example <span class="mono">slack</span>, <span class="mono">code</span> or <span class="mono">notepad</span>.</p>
+          <div class="rows" id="appRuleRows"></div>
+          <div class="rows-foot">
+            <button class="btn ghost small" id="addAppRule" type="button">+ Add app rule</button>
+            <span class="hint">Dictionary lines: <span class="mono">said =&gt; write</span>. Snippet lines: <span class="mono">trigger =&gt; text</span> (use <span class="mono">\n</span> for a line break).</span>
+          </div>
+        </div>
+
+        <div class="card settings-card">
+          <div class="card-title spaced">Bar &amp; caption</div>
+          <div class="grid-2">
+            <div class="field">
+              <label class="field-label" for="displaySelect">Screen</label>
+              <select id="displaySelect"><option value="">Primary display</option></select>
+              <span class="hint">Where the floating bar and caption appear.</span>
+            </div>
+            <div class="field">
+              <label class="field-label" for="barPosition">Bar position</label>
+              <select id="barPosition">
+                <option value="right">Right edge, middle</option>
+                <option value="top-right">Top right</option>
+                <option value="bottom-right">Bottom right</option>
+              </select>
+            </div>
+            <div class="field">
+              <label class="field-label" for="captionSize">Caption text size</label>
+              <select id="captionSize">
+                <option value="small">Small</option>
+                <option value="medium">Medium</option>
+                <option value="large">Large</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div class="card settings-card">
           <div class="card-title spaced">Data, overlay &amp; about</div>
           <div class="grid-2">
             <div class="field">
@@ -424,6 +558,37 @@
             <label class="check"><input type="checkbox" id="historyEnabled"><span><strong>Save dictation history</strong><small>Keep the text and timing of each dictation for the History view.</small></span></label>
             <label class="check"><input type="checkbox" id="showOverlay"><span><strong>Show floating bar</strong><small>The slim bar on the right edge of the screen. Click it to start or stop hands-free dictation. Closing or minimizing the Hub keeps FreeFlow in the system tray.</small></span></label>
             <label class="check" id="startAtLoginRow"><input type="checkbox" id="startAtLogin"><span><strong>Start FreeFlow when I sign in</strong><small>Runs hidden in the system tray with the floating bar ready to use.</small></span></label>
+          </div>
+          <div class="divider"></div>
+          <div class="card-title spaced">Export &amp; backup</div>
+          <div class="data-actions">
+            <button class="btn ghost small" id="exportCsv" type="button">Export History (CSV)</button>
+            <button class="btn ghost small" id="exportMd" type="button">Export Insights (Markdown)</button>
+            <button class="btn ghost small" id="backupData" type="button">Back up data</button>
+            <button class="btn ghost small" id="restoreData" type="button">Restore backup</button>
+          </div>
+          <p class="hint">Backups include settings, dictionary, snippets and history. Files are saved only where you choose.</p>
+          <div class="divider"></div>
+          <div class="about-row">
+            <div class="about-text">
+              <strong>Updates</strong>
+              <span class="hint" id="updateStatus">FreeFlow checks GitHub Releases for a newer version.</span>
+              <span class="hint">Stable uses the newest full release. Beta includes pre-releases.</span>
+            </div>
+            <div class="update-settings-controls">
+              <select id="updateChannel" aria-label="Update channel">
+                <option value="stable">Stable channel</option>
+                <option value="prerelease">Beta channel</option>
+              </select>
+              <button class="btn ghost small" id="checkUpdates" type="button">Check for updates</button>
+            </div>
+          </div>
+          <div class="about-row">
+            <div class="about-text">
+              <strong>Setup guide</strong>
+              <span class="hint">Show the welcome steps on the Dictate view again.</span>
+            </div>
+            <button class="btn ghost small" id="resetOnboarding" type="button">Show guide again</button>
           </div>
           <div class="divider"></div>
           <div class="about-row">

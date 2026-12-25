@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 
@@ -216,6 +217,30 @@ class BridgeTests(unittest.TestCase):
         self.assertFalse(hist.exists())
         self.assertEqual(self.bridge.request("history.list")["result"]["entries"], [])
         self.bridge.wait_event("history")
+
+    def test_insights_get_summarizes_saved_history(self):
+        hist = Path(self.home) / "history.jsonl"
+        now = int(time.time())
+        rows = [
+            {"ts": now - 120, "text": "Thanks for the quick update", "raw": "thanks for the quick update",
+             "app": "Outlook", "latency_ms": 250, "ok": True, "duration_ms": 3000, "wpm": 100},
+            {"ts": now - 60, "text": "Please send the notes to the team today",
+             "raw": "um please send the notes to the team today", "app": "Slack", "latency_ms": 300,
+             "ok": True, "duration_ms": 4000, "wpm": 120},
+        ]
+        hist.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+        res = self.bridge.request("insights.get")
+        self.assertTrue(res["ok"], res)
+        data = res["result"]
+        self.assertTrue(data["has_data"])
+        self.assertEqual(data["totals"]["dictations"], 2)
+        self.assertEqual(data["totals"]["words"], 13)
+        self.assertEqual(data["pace"]["sessions_timed"], 2)
+        self.assertEqual(data["pace"]["avg_wpm"], 111)  # 13 words in 7 s
+        self.assertEqual(data["pace"]["wpm_history"][-1]["app"], "Slack")
+        self.assertEqual(data["activity"]["top_apps"][0]["app"], "Slack")
+        self.assertIn("You dictate", data["profile"]["summary"])
+        self.assertTrue(data["profile"]["traits"])
 
     def test_cancel_when_idle_and_unknown_command(self):
         res = self.bridge.request("engine.cancel")

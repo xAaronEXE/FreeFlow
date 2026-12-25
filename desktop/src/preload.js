@@ -7,11 +7,14 @@ const roleArg = process.argv.find((arg) => arg.startsWith('--ff-role='));
 const pagePath = (typeof location !== 'undefined' && location.pathname) || '';
 const role = roleArg
   ? roleArg.split('=')[1]
-  : (pagePath.endsWith('/bar.html') ? 'bar' : pagePath.endsWith('/caption.html') ? 'caption' : 'hub');
+  : (pagePath.endsWith('/bar.html') ? 'bar'
+    : pagePath.endsWith('/caption.html') ? 'caption'
+      : pagePath.endsWith('/update.html') ? 'update' : 'hub');
 
 const stateListeners = new Set();
 const overlayListeners = new Set();
 const loginListeners = new Set();
+const updateListeners = new Set();
 
 function fanout(set, value) {
   for (const fn of set) {
@@ -24,6 +27,7 @@ function fanout(set, value) {
 }
 
 ipcRenderer.on('overlay:update', (_event, snapshot) => fanout(overlayListeners, snapshot));
+ipcRenderer.on('update:show', (_event, snapshot) => fanout(updateListeners, snapshot));
 
 const overlayApi = {
   onOverlay: (cb) => {
@@ -36,10 +40,22 @@ const overlayApi = {
 if (role === 'bar') {
   overlayApi.barClick = () => ipcRenderer.send('bar:click');
   overlayApi.barHover = (hovered) => ipcRenderer.send('bar:hover', Boolean(hovered));
+  overlayApi.barCluster = (left) => ipcRenderer.send('bar:cluster', Number(left));
   overlayApi.openHub = () => ipcRenderer.send('bar:open-hub');
+  overlayApi.updateClick = () => ipcRenderer.send('bar:update');
 }
 
-if (role !== 'hub') {
+if (role === 'update') {
+  contextBridge.exposeInMainWorld('freeflow', {
+    onUpdate: (cb) => {
+      updateListeners.add(cb);
+      return () => updateListeners.delete(cb);
+    },
+    updateReady: () => ipcRenderer.send('update:ready'),
+    openUpdate: () => ipcRenderer.invoke('update:open'),
+    dismissUpdate: () => ipcRenderer.invoke('update:dismiss'),
+  });
+} else if (role !== 'hub') {
   contextBridge.exposeInMainWorld('freeflow', overlayApi);
 } else {
   ipcRenderer.on('state:update', (_event, snapshot) => fanout(stateListeners, snapshot));
@@ -60,6 +76,14 @@ if (role !== 'hub') {
     openDataFolder: () => ipcRenderer.invoke('action', { name: 'open-data' }),
     getStartAtLogin: () => ipcRenderer.invoke('login:get'),
     setStartAtLogin: (enabled) => ipcRenderer.invoke('login:set', Boolean(enabled)),
+    reinsert: (text) => ipcRenderer.invoke('history:reinsert', String(text || '')),
+    testMic: () => ipcRenderer.invoke('audio:test'),
+    listDisplays: () => ipcRenderer.invoke('displays:list'),
+    exportData: (kind) => ipcRenderer.invoke('data:export', String(kind || '')),
+    backupData: () => ipcRenderer.invoke('data:backup'),
+    restoreData: () => ipcRenderer.invoke('data:restore'),
+    checkUpdates: () => ipcRenderer.invoke('updates:check'),
+    openExternal: (url) => ipcRenderer.invoke('open-external', String(url || '')),
     onStartAtLoginChanged: (cb) => {
       loginListeners.add(cb);
       return () => loginListeners.delete(cb);

@@ -16,7 +16,8 @@ from typing import Any, Callable
 import numpy as np
 
 from .audio import AudioCapture
-from .config import Config
+from .config import Config, app_rule_for
+from .insights import count_words, words_per_minute
 from .models import AsrError, Context, SessionState, Transcript
 from .cleanup import TextCleaner
 
@@ -36,6 +37,11 @@ class _Session:
     release_at: float = 0.0
     audio: Any = None
     clean_ms: int = 0
+    paused: bool = False
+    heard_voice: bool = False
+    last_voice_at: float = 0.0
+    auto_stop_fired: bool = False
+    restart_after: bool = False
 
 
 class DictationEngine:
@@ -94,6 +100,11 @@ class DictationEngine:
             token = self._cancel_token
             try:
                 context = self._build_context(cfg)
+                rule = app_rule_for(cfg, context.app_name)
+                for value in (rule.get("dictionary") or {}).values():
+                    term = str(value).strip()
+                    if term and term not in context.dictionary_context:
+                        context.dictionary_context.append(term)
             except Exception:
                 log.exception("Context snapshot failed")
                 context = Context()
@@ -113,7 +124,15 @@ class DictationEngine:
         def on_level(level: float) -> None:
             if token.is_set():
                 return
-            self.emit("level", {"session": sid, "value": max(0.0, min(1.0, float(level)))})
+            lv = max(0.0, min(1.0, float(level)))
+            self.emit("level", {"session": sid, "value": lv})
+            now = time.monotonic()
+            with self._lock:
+                if self._session is not session or self._state != SessionState.RECORDING or session.paused:
+                    return
+            if lv >= 0.02:
+                session.heard_voice = True
+                session.last_voice_at = now
 
         def on_chunk(position: int, wav_bytes: bytes, volume: float, duration: float) -> None:
             if token.is_set():
@@ -192,7 +211,25 @@ class DictationEngine:
         self.emit("state", {"state": SessionState.RECORDING.value, "session": sid, "hands_free": hands_free})
         self.emit("context", {"session": sid, "app": context.app_name, "app_type": context.app_type})
         log.info("Session %s started (hands_free=%s, app=%s)", sid, hands_free, context.app_name or "?")
+        auto_ms = int(getattr(cfg, "hands_free_auto_stop_ms", 0) or 0)
+        if hands_free and auto_ms > 0:
+            threading.Thread(target=self._auto_stop_watch, args=(session, token, auto_ms),
+                             name="freeflow-autostop-watch", daemon=True).start()
         return True
+
+    def _auto_stop_watch(self, session: _Session, token: threading.Event, auto_ms: int) -> None:
+        interval = min(0.1, max(0.02, auto_ms / 1000.0 / 4.0))
+        while not token.is_set():
+            time.sleep(interval)
+            with self._lock:
+                if self._session is not session or self._state != SessionState.RECORDING:
+                    return
+            if session.paused or not session.heard_voice or session.auto_stop_fired:
+                continue
+            if time.monotonic() - session.last_voice_at >= auto_ms / 1000.0:
+                session.auto_stop_fired = True
+                self.commit()
+                return
 
     def commit(self) -> bool:
         with self._lock:
@@ -201,6 +238,7 @@ class DictationEngine:
                 return False
             self._state = SessionState.COMMITTING
             session.release_at = time.perf_counter()
+            session.paused = False
         self.emit("state", {"state": SessionState.COMMITTING.value, "session": session.id})
         audio = np.zeros(0, dtype=np.float32)
         capture = session.capture
@@ -248,6 +286,28 @@ class DictationEngine:
             if self._session is not None and self._state == SessionState.RECORDING:
                 self._session.hands_free = True
 
+    @property
+    def paused(self) -> bool:
+        with self._lock:
+            return bool(self._session is not None and self._session.paused)
+
+    def toggle_pause(self) -> bool | None:
+        """Pause or resume the current recording. None when nothing is recording."""
+        with self._lock:
+            session = self._session
+            if self._state != SessionState.RECORDING or session is None:
+                return None
+            paused = not session.paused
+            session.paused = paused
+        capture = session.capture
+        if capture is not None:
+            try:
+                capture.set_paused(paused)
+            except Exception:
+                log.exception("Could not pause or resume capture")
+        self.emit("paused", {"session": session.id, "paused": paused})
+        return paused
+
     def shutdown(self) -> None:
         try:
             self.cancel()
@@ -291,8 +351,20 @@ class DictationEngine:
             text = raw
             if cfg.cleanup_enabled:
                 t_clean = time.perf_counter()
+                snippet_vars = None
+                rule = app_rule_for(cfg, session.context.app_name if session.context else "")
+                merged_snippets = {**(cfg.snippets or {}), **(rule.get("snippets") or {})}
+                if any("{clipboard}" in str(v).lower() for v in merged_snippets.values()):
+                    try:
+                        from .inject import get_clipboard_text
+                        snippet_vars = {"clipboard": get_clipboard_text() or ""}
+                    except Exception:
+                        snippet_vars = {"clipboard": ""}
                 try:
-                    cleaned = self._cleaner.clean(raw, cfg, session.context)
+                    if snippet_vars is not None:
+                        cleaned = self._cleaner.clean(raw, cfg, session.context, snippet_variables=snippet_vars)
+                    else:
+                        cleaned = self._cleaner.clean(raw, cfg, session.context)
                 except Exception:
                     log.exception("Cleanup crashed; inserting raw text")
                     cleaned = raw
@@ -326,11 +398,13 @@ class DictationEngine:
                     return
                 self._state = SessionState.INSERTING
             self.emit("state", {"session": sid, "state": SessionState.INSERTING.value, "text": text})
+            target_rule = app_rule_for(cfg, session.context.app_name if session.context else "")
+            method = target_rule.get("insert_method") or cfg.insert_method
             try:
                 result = self._injector.insert(
                     text,
                     session.context,
-                    method=cfg.insert_method,
+                    method=method,
                     restore=cfg.restore_clipboard,
                     paste_delay_ms=cfg.paste_delay_ms,
                     restore_delay_ms=cfg.restore_delay_ms,
@@ -343,19 +417,28 @@ class DictationEngine:
             if token.is_set() or not self._is_current(session):
                 return
             latency_ms = int((time.perf_counter() - session.release_at) * 1000) if session.release_at else 0
+            # Speaking time runs from the hotkey press to the release; pace (WPM)
+            # is words divided by that time. Very short taps report 0 wpm.
+            duration_ms = max(0, int((session.release_at - session.started_at) * 1000)) if session.release_at else 0
+            words = count_words(text)
+            wpm = words_per_minute(words, duration_ms)
+            language = getattr(transcript, "detected_language", "") or ""
+            pace = {"words": words, "duration_ms": duration_ms, "wpm": wpm, "language": language}
             if result.ok:
                 self.emit("result", {
                     "session": sid, "ok": True, "text": text, "raw": raw,
-                    "method": result.method, "latency_ms": latency_ms,
+                    "method": result.method, "latency_ms": latency_ms, **pace,
                 })
             else:
                 self.emit("result", {
                     "session": sid, "ok": False, "text": text, "raw": raw,
-                    "method": result.method, "message": result.message, "latency_ms": latency_ms,
+                    "method": result.method, "message": result.message, "latency_ms": latency_ms, **pace,
                 })
-            self._remember(session, text, raw, latency_ms, result.ok)
-            log.info("Session %s done: ok=%s method=%s latency=%d ms clean=%d ms chars=%d",
-                     sid, result.ok, result.method, latency_ms, getattr(session, "clean_ms", 0), len(text))
+            self._remember(session, text, raw, latency_ms, result.ok, duration_ms, words, wpm, language)
+            if result.ok and session.hands_free and getattr(cfg, "hands_free_continuous", False) and not token.is_set():
+                session.restart_after = True
+            log.info("Session %s done: ok=%s method=%s latency=%d ms clean=%d ms words=%d wpm=%d duration=%d ms",
+                     sid, result.ok, result.method, latency_ms, getattr(session, "clean_ms", 0), words, wpm, duration_ms)
         finally:
             self._finish_if_current(session)
 
@@ -386,19 +469,32 @@ class DictationEngine:
             # window handle are not lost when the read fails.
             log.warning("Focus refresh returned an empty context; using the session context")
             return None
-        if not fresh.dictionary_context and terms:
-            fresh.dictionary_context = terms
+        target_terms = list(terms)
+        rule = app_rule_for(self._get_config(), getattr(fresh, "app_name", ""))
+        for value in (rule.get("dictionary") or {}).values():
+            term = str(value).strip()
+            if term and term not in target_terms:
+                target_terms.append(term)
+        if target_terms:
+            if not fresh.dictionary_context:
+                fresh.dictionary_context = target_terms
+            else:
+                for term in target_terms:
+                    if term not in fresh.dictionary_context:
+                        fresh.dictionary_context.append(term)
         return fresh
 
     def _is_current(self, session: _Session) -> bool:
         with self._lock:
             return self._session is session and not self._cancel_token.is_set()
 
-    def _remember(self, session: _Session, text: str, raw: str, latency_ms: int, ok: bool) -> None:
+    def _remember(self, session: _Session, text: str, raw: str, latency_ms: int, ok: bool,
+                  duration_ms: int = 0, words: int = 0, wpm: int = 0, lang: str = "") -> None:
         if self._history is None or not session.cfg.history_enabled:
             return
         try:
-            self._history.add(text, raw=raw, app=session.context.app_name, latency_ms=latency_ms, ok=ok)
+            self._history.add(text, raw=raw, app=session.context.app_name, latency_ms=latency_ms, ok=ok,
+                              duration_ms=duration_ms, words=words, wpm=wpm, lang=lang)
         except Exception:
             log.exception("Could not save history")
 
@@ -425,3 +521,11 @@ class DictationEngine:
             except Exception:
                 pass
         self.emit("state", {"state": SessionState.IDLE.value, "session": session.id})
+        if session.restart_after and not self._cancel_token.is_set():
+            def restart() -> None:
+                time.sleep(0.2)
+                with self._lock:
+                    if self._state != SessionState.IDLE or self._session is not None or self._cancel_token.is_set():
+                        return
+                self.start(hands_free=True)
+            threading.Thread(target=restart, name="freeflow-continue", daemon=True).start()

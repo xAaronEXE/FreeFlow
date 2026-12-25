@@ -1,8 +1,8 @@
 {
   "name": "freeflow-desktop",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
-  "description": "FreeFlow: free, open-source, local-first dictation for Windows",
+  "description": "FreeFlow: speak freely. Free, open-source, local-first dictation for Windows",
   "main": "src/main.js",
   "author": "FreeFlow contributors",
   "license": "MIT",
@@ -51,6 +51,9 @@
       "artifactName": "FreeFlow-Setup-${version}.${ext}"
     },
     "nsis": {
+      "installerIcon": "assets/icon.ico",
+      "uninstallerIcon": "assets/icon.ico",
+      "installerHeaderIcon": "assets/icon.ico",
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,

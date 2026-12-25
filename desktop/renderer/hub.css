@@ -1,5 +1,13 @@
 /* FreeFlow Hub — clean dark desktop UI */
 
+@font-face {
+  font-family: "Sora";
+  src: url("../assets/fonts/Sora-Variable.ttf") format("truetype");
+  font-weight: 100 800;
+  font-style: normal;
+  font-display: swap;
+}
+
 :root {
   --bg: #0a0c12;
   --bg-soft: #0d1018;
@@ -83,10 +91,11 @@ svg { display: block; }
   margin-bottom: 10px;
   -webkit-app-region: drag;
 }
-.brand-mark { flex: 0 0 auto; width: 32px; height: 32px; filter: drop-shadow(0 4px 12px rgba(79, 123, 255, 0.35)); }
+.brand-mark { flex: 0 0 auto; width: 32px; height: 32px; filter: drop-shadow(0 4px 12px rgba(79, 123, 255, 0.42)); }
+.brand-mark img { width: 32px; height: 32px; display: block; }
 .brand-text { display: flex; flex-direction: column; line-height: 1.15; }
-.brand-name { font-family: var(--font-display); font-weight: 700; font-size: 16px; letter-spacing: -0.01em; }
-.brand-tag { font-size: 11px; color: var(--muted); letter-spacing: 0.02em; }
+.brand-name { font-family: "Sora", var(--font-display); font-weight: 700; font-size: 16px; letter-spacing: -0.02em; }
+.brand-tag { font-size: 11px; color: #8fa6d8; letter-spacing: 0.02em; }
 
 .nav { display: flex; flex-direction: column; gap: 3px; margin-top: 6px; }
 .nav-item {
@@ -485,6 +494,7 @@ select { appearance: none; -webkit-appearance: none; background-image: url("data
 
 .checks { display: flex; flex-direction: column; gap: 4px; }
 .check { display: flex; align-items: flex-start; gap: 11px; padding: 8px 6px; border-radius: 10px; cursor: pointer; }
+.check[hidden] { display: none; }
 .check:hover { background: rgba(255, 255, 255, 0.025); }
 .check input[type="checkbox"] {
   appearance: none; -webkit-appearance: none; flex: 0 0 auto; width: 34px; height: 20px; margin: 1px 0 0;

@@ -11,6 +11,7 @@ const role = roleArg
 
 const stateListeners = new Set();
 const overlayListeners = new Set();
+const loginListeners = new Set();
 
 function fanout(set, value) {
   for (const fn of set) {
@@ -42,6 +43,7 @@ if (role !== 'hub') {
   contextBridge.exposeInMainWorld('freeflow', overlayApi);
 } else {
   ipcRenderer.on('state:update', (_event, snapshot) => fanout(stateListeners, snapshot));
+  ipcRenderer.on('login:changed', (_event, snapshot) => fanout(loginListeners, snapshot));
 
   contextBridge.exposeInMainWorld('freeflow', {
     getState: () => ipcRenderer.invoke('app:get-state'),
@@ -56,5 +58,11 @@ if (role !== 'hub') {
     clearHistory: () => ipcRenderer.invoke('history:clear'),
     confirm: (message, detail, confirmLabel) => ipcRenderer.invoke('dialog:confirm', { message, detail, confirmLabel }),
     openDataFolder: () => ipcRenderer.invoke('action', { name: 'open-data' }),
+    getStartAtLogin: () => ipcRenderer.invoke('login:get'),
+    setStartAtLogin: (enabled) => ipcRenderer.invoke('login:set', Boolean(enabled)),
+    onStartAtLoginChanged: (cb) => {
+      loginListeners.add(cb);
+      return () => loginListeners.delete(cb);
+    },
   });
 }

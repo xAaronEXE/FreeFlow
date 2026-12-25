@@ -310,6 +310,17 @@ class DictationEngine:
             if token.is_set() or not self._is_current(session):
                 return
 
+            # The user may click another text box (or another window) while
+            # speaking. Read the focused window again right before insertion so
+            # the text lands in the text box that has focus when dictation ends.
+            start_app = (session.context.app_name if session.context else "") or "?"
+            target_context = self._refresh_context(session)
+            if target_context is not None:
+                session.context = target_context
+                target_app = target_context.app_name or "?"
+                if target_app != start_app:
+                    log.info("Session %s target changed: %s -> %s", sid, start_app, target_app)
+
             with self._lock:
                 if self._session is not session or token.is_set():
                     return
@@ -358,6 +369,26 @@ class DictationEngine:
             if term and term not in terms:
                 terms.append(term)
         return self._context_provider.snapshot(terms)
+
+    def _refresh_context(self, session: _Session) -> Context | None:
+        """Read the focused window at insertion time. None keeps the start context."""
+        terms = list(session.context.dictionary_context) if session.context else []
+        try:
+            fresh = self._context_provider.snapshot(terms)
+        except Exception as exc:
+            log.warning("Could not refresh the focus context (%s); using the session context", exc)
+            return None
+        if fresh is None:
+            return None
+        if not str(getattr(fresh, "app_name", "") or "").strip() and not getattr(fresh, "window_handle", 0):
+            # ContextCollector.snapshot() catches read errors and returns an empty
+            # Context. Keep the start context so the password-manager guard and
+            # window handle are not lost when the read fails.
+            log.warning("Focus refresh returned an empty context; using the session context")
+            return None
+        if not fresh.dictionary_context and terms:
+            fresh.dictionary_context = terms
+        return fresh
 
     def _is_current(self, session: _Session) -> bool:
         with self._lock:

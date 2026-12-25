@@ -93,6 +93,11 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
+    # Identify the engine as FreeFlow. Unsigned PyInstaller bootloaders without
+    # version metadata are more likely to trip antivirus ML heuristics.
+    icon=str(PROJECT_ROOT / "desktop" / "assets" / "icon.ico"),
+    version=str(SPEC_DIR / "version_info.txt"),
+    manifest=str(SPEC_DIR / "freeflow-core.manifest"),
 )
 coll = COLLECT(
     exe,

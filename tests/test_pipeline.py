@@ -9,6 +9,7 @@ from freeflow.cleanup import TextCleaner
 from freeflow.config import Config
 from freeflow.history import History
 from freeflow.models import AsrError, Context, InsertResult, Transcript
+from freeflow.inject import TextInjector
 from freeflow.pipeline import DictationEngine
 import tempfile
 from pathlib import Path
@@ -403,6 +404,110 @@ class PipelineCancelTests(EngineTestCase):
         self.engine.commit()
         self.assertTrue(self.engine.wait_idle(5.0))
         self.assertTrue(self.injector.calls[0]["context"].restricted)
+
+
+class SequenceContext:
+    """Returns a different foreground window on each snapshot call."""
+
+    def __init__(self, snapshots):
+        self.snapshots = list(snapshots)
+        self.calls = 0
+
+    def snapshot(self, dictionary_terms=()):
+        index = min(self.calls, len(self.snapshots) - 1)
+        self.calls += 1
+        app, restricted, handle = self.snapshots[index]
+        return Context(app_name=app, app_type="other", restricted=restricted,
+                       window_handle=handle, dictionary_context=list(dictionary_terms))
+
+
+class PipelineFocusTests(EngineTestCase):
+    def test_insert_follows_text_box_clicked_while_speaking(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            history = History(Path(tmp) / "history.jsonl", 10)
+            # Started from FreeFlow's own Hub, then the user clicked a Freebuff text box.
+            ctx = SequenceContext([("FreeFlow", False, 111), ("Freebuff", False, 222)])
+            self.build(context=ctx, history=history)
+            self.engine.start(hands_free=True)
+            self.engine.commit()
+            self.assertTrue(self.engine.wait_idle(5.0))
+            self.assertEqual(ctx.calls, 2)
+            used = self.injector.calls[0]["context"]
+            self.assertEqual(used.app_name, "Freebuff")
+            self.assertEqual(used.window_handle, 222)
+            results = [p for k, p in self.events if k == "result"]
+            self.assertTrue(results[0]["ok"])
+            self.assertEqual(history.recent()[0]["app"], "Freebuff")
+
+    def test_clicking_password_manager_while_speaking_blocks_insert(self):
+        ctx = SequenceContext([("Notepad", False, 111), ("1Password", True, 222)])
+        injector = TextInjector()
+        blocked = []
+
+        def block_with_clipboard(text, reason):
+            blocked.append((text, reason))
+            return InsertResult(False, "blocked", reason)
+
+        # Use the real guard in TextInjector.insert, without touching the real clipboard.
+        injector._block_with_clipboard = block_with_clipboard
+        self.build(injector=injector, context=ctx)
+        self.engine.start(hands_free=True)
+        self.engine.commit()
+        self.assertTrue(self.engine.wait_idle(5.0))
+        self.assertEqual(ctx.calls, 2)
+        self.assertEqual(len(blocked), 1)
+        self.assertEqual(blocked[0][0], "Hello there")
+        self.assertIn("password manager", blocked[0][1].lower())
+        results = [p for k, p in self.events if k == "result"]
+        self.assertFalse(results[0]["ok"])
+        self.assertEqual(results[0]["method"], "blocked")
+
+    def test_refresh_failure_keeps_start_context(self):
+        class FlakyContext:
+            def __init__(self):
+                self.calls = 0
+
+            def snapshot(self, dictionary_terms=()):
+                self.calls += 1
+                if self.calls == 1:
+                    return Context(app_name="Notepad", window_handle=111,
+                                   dictionary_context=list(dictionary_terms))
+                raise RuntimeError("foreground read failed")
+
+        ctx = FlakyContext()
+        self.build(context=ctx)
+        self.engine.start()
+        self.engine.commit()
+        self.assertTrue(self.engine.wait_idle(5.0))
+        self.assertEqual(ctx.calls, 2)
+        used = self.injector.calls[0]["context"]
+        self.assertEqual(used.app_name, "Notepad")
+        self.assertEqual(used.window_handle, 111)
+        self.assertTrue(any(k == "result" and p["ok"] for k, p in self.events))
+
+    def test_empty_refresh_snapshot_keeps_start_context(self):
+        class EmptyAfterStart:
+            def __init__(self):
+                self.calls = 0
+
+            def snapshot(self, dictionary_terms=()):
+                self.calls += 1
+                if self.calls == 1:
+                    return Context(app_name="Notepad", window_handle=111,
+                                   dictionary_context=list(dictionary_terms))
+                # ContextCollector.snapshot() returns an empty Context when the foreground read fails.
+                return Context(dictionary_context=list(dictionary_terms))
+
+        ctx = EmptyAfterStart()
+        self.build(context=ctx)
+        self.engine.start()
+        self.engine.commit()
+        self.assertTrue(self.engine.wait_idle(5.0))
+        self.assertEqual(ctx.calls, 2)
+        used = self.injector.calls[0]["context"]
+        self.assertEqual(used.app_name, "Notepad")
+        self.assertEqual(used.window_handle, 111)
+        self.assertTrue(any(k == "result" and p["ok"] for k, p in self.events))
 
 
 if __name__ == "__main__":

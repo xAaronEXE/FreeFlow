@@ -11,11 +11,11 @@
   <aside class="sidebar">
     <div class="brand">
       <div class="brand-mark" aria-hidden="true">
-        <svg viewBox="0 0 32 32" width="32" height="32"><rect x="1" y="1" width="30" height="30" rx="9" fill="url(#bm)"/><g fill="#fff"><rect x="8" y="12.2" width="2.2" height="7.6" rx="1.1"/><rect x="11.7" y="9.4" width="2.2" height="13.2" rx="1.1"/><rect x="15.4" y="7.4" width="2.2" height="17.2" rx="1.1"/><rect x="19.1" y="10.4" width="2.2" height="11.2" rx="1.1"/><rect x="22.8" y="13" width="2.2" height="6" rx="1.1"/></g><defs><linearGradient id="bm" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7aa7ff"/><stop offset="1" stop-color="#456eff"/></linearGradient></defs></svg>
+        <img src="../assets/brand-mark.svg" alt="" draggable="false">
       </div>
       <div class="brand-text">
         <span class="brand-name">FreeFlow</span>
-        <span class="brand-tag">Voice to text</span>
+        <span class="brand-tag">Speak freely.</span>
       </div>
     </div>
 
@@ -77,7 +77,7 @@
         <div class="view-head">
           <div>
             <h1>Dictate</h1>
-            <p class="sub">Speak anywhere. FreeFlow types into the app you were using.</p>
+            <p class="sub">Click a text box and speak. FreeFlow types into the box you clicked.</p>
           </div>
         </div>
 
@@ -422,7 +422,8 @@
           </div>
           <div class="checks">
             <label class="check"><input type="checkbox" id="historyEnabled"><span><strong>Save dictation history</strong><small>Keep the text and timing of each dictation for the History view.</small></span></label>
-            <label class="check"><input type="checkbox" id="showOverlay"><span><strong>Show floating bar</strong><small>The slim bar on the right edge of the screen. Click it to start or stop hands-free dictation.</small></span></label>
+            <label class="check"><input type="checkbox" id="showOverlay"><span><strong>Show floating bar</strong><small>The slim bar on the right edge of the screen. Click it to start or stop hands-free dictation. Closing or minimizing the Hub keeps FreeFlow in the system tray.</small></span></label>
+            <label class="check" id="startAtLoginRow"><input type="checkbox" id="startAtLogin"><span><strong>Start FreeFlow when I sign in</strong><small>Runs hidden in the system tray with the floating bar ready to use.</small></span></label>
           </div>
           <div class="divider"></div>
           <div class="about-row">

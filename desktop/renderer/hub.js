@@ -27,6 +27,8 @@ const ui = {
   devices: [],
   devicesKey: '',
   modalBound: false,
+  loginSupported: false,
+  loginEnabled: false,
 };
 
 /* ----------------------------- small helpers ----------------------------- */
@@ -147,7 +149,10 @@ function switchView(view) {
   $$('#nav .nav-item').forEach((btn) => btn.classList.toggle('active', btn.dataset.view === view));
   $$('.view').forEach((section) => section.classList.toggle('active', section.id === 'view-' + view));
   $('#content').scrollTop = 0;
-  if (view === 'settings' && !ui.devices.length) refreshDevices(false);
+  if (view === 'settings') {
+    refreshLoginSetting();
+    if (!ui.devices.length) refreshDevices(false);
+  }
   if (view === 'history') renderHistoryList();
   if (view === 'snippets') $$('#snippetRows textarea').forEach(autoGrow);
 }
@@ -367,7 +372,7 @@ function renderHero(state, cfg, connected, engine) {
     title.textContent = 'Ready when you are';
     sub.textContent = state.model && state.model.state === 'error'
       ? 'The speech model failed to load. Open Settings to pick another model or check the connection.'
-      : 'Hold your push-to-talk keys, speak, then release. FreeFlow types into the app you were using.';
+      : 'Click a text box, hold your push-to-talk keys, speak, then release. FreeFlow types the text into that box.';
     const start = heroActionButton('Start hands-free', 'primary', 'start-hands-free');
     start.disabled = Boolean(state.model && state.model.state === 'error');
     actions.appendChild(start);
@@ -1235,6 +1240,25 @@ function populateSettings(cfg) {
   $('#showOverlay').checked = Boolean(cfg.show_overlay);
 }
 
+function applyLoginState(res) {
+  const row = $('#startAtLoginRow');
+  const box = $('#startAtLogin');
+  if (!row || !box) return;
+  ui.loginSupported = Boolean(res && res.supported);
+  ui.loginEnabled = Boolean(res && res.supported && res.enabled);
+  row.hidden = !ui.loginSupported;
+  box.disabled = !ui.loginSupported;
+  box.checked = ui.loginEnabled;
+}
+
+async function refreshLoginSetting() {
+  try {
+    applyLoginState(await api.getStartAtLogin());
+  } catch (err) {
+    applyLoginState({ supported: false, enabled: false });
+  }
+}
+
 function intValue(selector, fallback) {
   const value = Number($(selector).value);
   if (!Number.isFinite(value)) return fallback;
@@ -1317,7 +1341,20 @@ function bindSettings() {
     }
     try {
       // saveConfigFor repopulates the form from the normalized config returned by the core.
-      await saveConfigFor('settings', newConfig, 'Settings saved');
+      const saved = await saveConfigFor('settings', newConfig, 'Settings saved');
+      if (saved && ui.loginSupported) {
+        const wanted = Boolean($('#startAtLogin').checked);
+        // Only write the startup entry when the checkbox differs from the real state.
+        // The tray menu can change it while this view is open.
+        if (wanted !== ui.loginEnabled) {
+          const loginRes = await api.setStartAtLogin(wanted);
+          if (loginRes && loginRes.supported) applyLoginState(loginRes);
+          else await refreshLoginSetting();
+          if (!loginRes || loginRes.ok === false) {
+            showToast((loginRes && loginRes.error) || 'Could not update Start with Windows.', 'error');
+          }
+        }
+      }
     } catch (err) {
       showToast(errText(err), 'error');
     }
@@ -1336,6 +1373,9 @@ async function init() {
   bindSettings();
   populateStaticSelects();
   api.onState(applyState);
+  if (typeof api.onStartAtLoginChanged === 'function') {
+    api.onStartAtLoginChanged((res) => applyLoginState(res));
+  }
   try {
     const snapshot = await api.getState();
     applyState(snapshot);
@@ -1343,6 +1383,7 @@ async function init() {
     showToast('Could not load FreeFlow state: ' + errText(err), 'error');
   }
   refreshDevices(false);
+  refreshLoginSetting();
 }
 
 document.addEventListener('DOMContentLoaded', init);

@@ -19,6 +19,9 @@ const SMOKE = process.argv.includes('--smoke');
 const SMOKE_DIR = process.env.FREEFLOW_SMOKE_DIR || '';
 const START_HIDDEN = process.argv.includes('--hidden');
 
+// A stable AppUserModelID lets Windows show FreeFlow's tray notices under the app name.
+if (process.platform === 'win32') app.setAppUserModelId('com.freeflow.dictation');
+
 const DATA_DIR = process.env.FREEFLOW_HOME
   || path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'FreeFlow');
 const LOG_DIR = path.join(DATA_DIR, 'logs');
@@ -37,6 +40,7 @@ let hubWin = null;
 let barWin = null;
 let captionWin = null;
 let tray = null;
+let trayNoticeShown = false;
 let backend = null;
 let isQuitting = false;
 let overlayHideTimer = null;
@@ -301,7 +305,14 @@ function createHubWindow() {
     if (!isQuitting) {
       event.preventDefault();
       hubWin.hide();
+      showTrayNotice();
     }
+  });
+  // Minimizing also sends FreeFlow to the system tray instead of the taskbar.
+  hubWin.on('minimize', () => {
+    if (isQuitting) return;
+    hubWin.hide();
+    showTrayNotice();
   });
   hubWin.on('closed', () => {
     hubWin = null;
@@ -423,9 +434,84 @@ function trayStatusLabel() {
   return 'Ready';
 }
 
+function trayImage() {
+  // The .ico has 16-256 px sizes, so Windows picks a crisp icon for the tray and DPI scale.
+  if (process.platform === 'win32') {
+    const ico = nativeImage.createFromPath(path.join(ASSETS, 'icon.ico'));
+    if (!ico.isEmpty()) return ico;
+  }
+  return nativeImage.createFromPath(ICON).resize({ width: 32, height: 32, quality: 'best' });
+}
+
+function loginItemSupported() {
+  return process.platform === 'win32' && app.isPackaged;
+}
+
+function getStartAtLogin() {
+  if (!loginItemSupported()) return { supported: false, enabled: false };
+  // Smoke runs must never read or change the real Windows startup list.
+  if (SMOKE) return { supported: true, enabled: false };
+  try {
+    const info = app.getLoginItemSettings({ path: process.execPath, args: ['--hidden'] });
+    return { supported: true, enabled: Boolean(info.openAtLogin) };
+  } catch (err) {
+    log('login item read error: ' + err.message);
+    return { supported: false, enabled: false };
+  }
+}
+
+function notifyLoginChanged() {
+  const info = getStartAtLogin();
+  if (hubWin && !hubWin.isDestroyed()) hubWin.webContents.send('login:changed', info);
+}
+
+function setStartAtLogin(enabled) {
+  const supported = loginItemSupported();
+  if (!supported) {
+    return { ok: false, supported: false, enabled: false, error: 'Start with Windows is only available in the installed app.' };
+  }
+  if (SMOKE) {
+    return { ok: false, supported: true, enabled: false, error: 'Start with Windows is disabled in smoke mode.' };
+  }
+  try {
+    app.setLoginItemSettings({
+      openAtLogin: Boolean(enabled),
+      path: process.execPath,
+      args: ['--hidden'],
+      name: 'FreeFlow',
+    });
+    const info = getStartAtLogin();
+    updateTray();
+    notifyLoginChanged();
+    return { ok: true, ...info };
+  } catch (err) {
+    log('login item update error: ' + err.message);
+    const info = getStartAtLogin();
+    notifyLoginChanged();
+    return { ok: false, ...info, supported: true, error: 'Could not update Start with Windows: ' + err.message };
+  }
+}
+
+function showTrayNotice() {
+  if (trayNoticeShown || SMOKE || !tray || tray.isDestroyed()) return;
+  trayNoticeShown = true;
+  try {
+    const image = trayImage();
+    tray.displayBalloon({
+      icon: image.isEmpty() ? undefined : image,
+      iconType: 'info',
+      title: 'FreeFlow is still running in the system tray',
+      content: 'Click the tray icon to open FreeFlow. Right-click it for dictation or Quit.',
+    });
+  } catch (err) {
+    log('tray notice error: ' + err.message);
+  }
+}
+
 function updateTray() {
   if (!tray) return;
   const label = trayStatusLabel();
+  const login = getStartAtLogin();
   tray.setToolTip('FreeFlow — ' + label);
   const lastText = (state.lastResult && state.lastResult.text) || (state.history[0] && state.history[0].text) || '';
   const menu = Menu.buildFromTemplate([
@@ -451,6 +537,16 @@ function updateTray() {
         if (lastText) clipboard.writeText(lastText);
       },
     },
+    ...(login.supported ? [{
+      label: 'Start with Windows (system tray)',
+      type: 'checkbox',
+      checked: login.enabled,
+      click: (item) => {
+        const res = setStartAtLogin(Boolean(item.checked));
+        if (res && res.ok === false) log('login item toggle failed: ' + res.error);
+        updateTray();
+      },
+    }] : []),
     { type: 'separator' },
     { label: 'Quit FreeFlow', click: () => quitApp() },
   ]);
@@ -459,7 +555,7 @@ function updateTray() {
 
 function createTray() {
   try {
-    const image = nativeImage.createFromPath(path.join(ASSETS, 'icon.png')).resize({ width: 16, height: 16 });
+    const image = trayImage();
     tray = new Tray(image);
     tray.on('click', () => showHub());
     tray.on('double-click', () => showHub());
@@ -921,6 +1017,16 @@ function registerIpc() {
     return res.response === 1;
   });
 
+  ipcMain.handle('login:get', (event) => {
+    if (!isHubSender(event)) return { supported: false, enabled: false };
+    return getStartAtLogin();
+  });
+
+  ipcMain.handle('login:set', (event, enabled) => {
+    if (!isHubSender(event)) return { ok: false, supported: false, enabled: false, error: 'Not allowed.' };
+    return setStartAtLogin(Boolean(enabled));
+  });
+
   ipcMain.handle('action', async (event, payload) => {
     if (!isHubSender(event)) return NOT_ALLOWED;
     const name = payload && payload.name;
@@ -1036,26 +1142,53 @@ async function runSmoke() {
 
     // Each window gets only its own API surface.
     const roleChecks = {
-      hub: await js(`({ config: typeof window.freeflow.updateConfig, state: typeof window.freeflow.onState })`),
+      hub: await js(`({ config: typeof window.freeflow.updateConfig, state: typeof window.freeflow.onState,
+        loginGet: typeof window.freeflow.getStartAtLogin, loginSet: typeof window.freeflow.setStartAtLogin })`),
       bar: await barWin.webContents.executeJavaScript(`({
         onOverlay: typeof window.freeflow.onOverlay, barClick: typeof window.freeflow.barClick,
         barHover: typeof window.freeflow.barHover, openHub: typeof window.freeflow.openHub,
-        onLevel: typeof window.freeflow.onLevel, config: typeof window.freeflow.updateConfig
+        onLevel: typeof window.freeflow.onLevel, config: typeof window.freeflow.updateConfig,
+        loginGet: typeof window.freeflow.getStartAtLogin, loginSet: typeof window.freeflow.setStartAtLogin
       })`),
       caption: await captionWin.webContents.executeJavaScript(`({
         onOverlay: typeof window.freeflow.onOverlay, barClick: typeof window.freeflow.barClick,
         barHover: typeof window.freeflow.barHover, openHub: typeof window.freeflow.openHub,
-        config: typeof window.freeflow.updateConfig
+        config: typeof window.freeflow.updateConfig,
+        loginGet: typeof window.freeflow.getStartAtLogin, loginSet: typeof window.freeflow.setStartAtLogin
       })`),
     };
-    if (roleChecks.hub.config !== 'function' || roleChecks.hub.state !== 'function') throw new Error('hub preload API missing');
+    if (roleChecks.hub.config !== 'function' || roleChecks.hub.state !== 'function'
+      || roleChecks.hub.loginGet !== 'function' || roleChecks.hub.loginSet !== 'function') throw new Error('hub preload API missing');
     if (roleChecks.bar.onOverlay !== 'function' || roleChecks.bar.barClick !== 'function'
       || roleChecks.bar.barHover !== 'function' || roleChecks.bar.openHub !== 'function') throw new Error('bar preload API missing');
     if (roleChecks.bar.onLevel !== 'undefined') throw new Error('bar preload still exposes the removed level meter');
-    if (roleChecks.bar.config !== 'undefined') throw new Error('bar preload exposes hub privileges');
+    if (roleChecks.bar.config !== 'undefined' || roleChecks.bar.loginGet !== 'undefined'
+      || roleChecks.bar.loginSet !== 'undefined') throw new Error('bar preload exposes hub privileges');
     if (roleChecks.caption.onOverlay !== 'function') throw new Error('caption preload API missing');
     if (roleChecks.caption.barClick !== 'undefined' || roleChecks.caption.barHover !== 'undefined'
-      || roleChecks.caption.openHub !== 'undefined' || roleChecks.caption.config !== 'undefined') throw new Error('caption preload exposes extra privileges');
+      || roleChecks.caption.openHub !== 'undefined' || roleChecks.caption.config !== 'undefined'
+      || roleChecks.caption.loginGet !== 'undefined' || roleChecks.caption.loginSet !== 'undefined') throw new Error('caption preload exposes extra privileges');
+
+    // The app must run in the Windows system tray, with a real tray icon and startup APIs.
+    const trayState = (() => {
+      const exists = Boolean(tray && !tray.isDestroyed());
+      let bounds = null;
+      try { bounds = exists ? tray.getBounds() : null; } catch (_) {}
+      return {
+        exists,
+        bounds,
+        clickHandlers: exists ? tray.listenerCount('click') : 0,
+        doubleClickHandlers: exists ? tray.listenerCount('double-click') : 0,
+      };
+    })();
+    if (!trayState.exists) throw new Error('tray icon was not created');
+    if (!trayState.bounds || trayState.bounds.width <= 0 || trayState.bounds.height <= 0) {
+      throw new Error('tray icon has no on-screen bounds: ' + JSON.stringify(trayState));
+    }
+    if (trayState.clickHandlers < 1 || trayState.doubleClickHandlers < 1) throw new Error('tray click handlers missing');
+    const loginProbe = await js(`Promise.all([window.freeflow.getStartAtLogin(), window.freeflow.setStartAtLogin(true)])`);
+    if (!loginProbe[0] || typeof loginProbe[0].supported !== 'boolean') throw new Error('login:get failed: ' + JSON.stringify(loginProbe));
+    if (loginProbe[1] && loginProbe[1].ok === true) throw new Error('login:set must not write the Windows registry in smoke mode');
 
     await shot(hubWin, 'hub-home.png');
 
@@ -1088,6 +1221,7 @@ async function runSmoke() {
     const collapsedAgain = await barWin.webContents.executeJavaScript(`!document.querySelector('#barRoot').classList.contains('expanded')`);
     if (!collapsedAgain) throw new Error('bar did not collapse when the pointer left');
 
+    let loginSettingUi = null;
     for (const view of ['history', 'dictionary', 'snippets', 'shortcuts', 'settings']) {
       await js(`document.querySelector('#nav button[data-view="${view}"]').click()`);
       await waitForRenderer(hubWin, '#view-' + view + '.active');
@@ -1095,6 +1229,18 @@ async function runSmoke() {
       const active = await js(`document.querySelector('.view.active')?.id`);
       if (active !== 'view-' + view) throw new Error('view switch failed: ' + view + ' -> ' + active);
       await shot(hubWin, 'hub-' + view + '.png');
+      if (view === 'settings') {
+        loginSettingUi = await js(`({
+          hidden: document.querySelector('#startAtLoginRow')?.hidden,
+          disabled: document.querySelector('#startAtLogin')?.disabled,
+          checked: document.querySelector('#startAtLogin')?.checked
+        })`);
+        if (loginSettingUi.hidden === Boolean(loginProbe[0].supported)) {
+          throw new Error('Start with Windows row visibility is wrong: ' + JSON.stringify({ loginSettingUi, loginGet: loginProbe[0] }));
+        }
+        if (loginProbe[0].supported && loginSettingUi.disabled) throw new Error('Start with Windows checkbox should be enabled in the packaged app');
+        if (!loginProbe[0].supported && !loginSettingUi.hidden) throw new Error('Start with Windows row should be hidden when unsupported');
+      }
     }
 
     // Keybind capture modal and synthetic chord handling.
@@ -1232,6 +1378,18 @@ async function runSmoke() {
     const hubOpenedFromBar = hubWin.isVisible();
     if (!hubOpenedFromBar) throw new Error('the bar Hub button did not open the Hub');
 
+    // Closing the Hub must hide it to the tray and keep the app running.
+    hubWin.close();
+    await sleep(300);
+    const closeToTray = {
+      hubExists: Boolean(hubWin && !hubWin.isDestroyed()),
+      hubVisible: Boolean(hubWin && !hubWin.isDestroyed() && hubWin.isVisible()),
+      trayAlive: Boolean(tray && !tray.isDestroyed()),
+    };
+    if (!closeToTray.hubExists || closeToTray.hubVisible || !closeToTray.trayAlive) {
+      throw new Error('closing the Hub did not hide it to the tray: ' + JSON.stringify(closeToTray));
+    }
+
     const summary = {
       ok: smokeErrors.length === 0,
       backendLabel: backend ? backend.launchLabel : '',
@@ -1241,6 +1399,10 @@ async function runSmoke() {
       captureState,
       barHover: { idle: barIdleState, expanded: hoverState, collapsedAgain, hoverPoint },
       hubOpenedFromBar,
+      closeToTray,
+      tray: trayState,
+      loginProbe,
+      loginSettingUi,
       stateChecks: { modelError: modelErrorState, offline: offlineState, restored: restoredState },
       savedHotkey: state.config ? state.config.hotkey : '',
       overlayDom,

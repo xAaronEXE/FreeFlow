@@ -1,94 +1,86 @@
-"""Generate the FreeFlow app and tray icons (PNG + ICO) with Pillow."""
+"""Assemble the FreeFlow app, installer and tray icons from the brand exports.
+
+The master artwork lives in ``brand/logo/freeflow-mark.svg``. The crisp PNG
+exports in ``brand/icons/`` (16-1024 px) are rendered from it; this script packs
+them into the Windows assets used by Electron and electron-builder:
+
+    desktop/assets/icon.png    512 px app/window icon
+    desktop/assets/icon.ico    multi-size Windows icon (16-256 px)
+    desktop/assets/tray.png    tray fallback (non-Windows)
+    desktop/assets/tray@2x.png
+    desktop/assets/brand-mark.svg   Hub sidebar mark, copied from the master SVG
+    desktop/assets/fonts/      Sora display font + OFL license for the Hub
+"""
 
 from __future__ import annotations
 
-import sys
+import io
+import shutil
+import struct
 from pathlib import Path
 
-from PIL import Image, ImageDraw
+from PIL import Image
 
-OUT = Path(__file__).resolve().parent.parent / "desktop" / "assets"
+ROOT = Path(__file__).resolve().parent.parent
+BRAND_ICONS = ROOT / "brand" / "icons"
+BRAND_FONTS = ROOT / "brand" / "fonts"
+BRAND_MARK = ROOT / "brand" / "logo" / "freeflow-mark.svg"
+OUT = ROOT / "desktop" / "assets"
 
-
-def rounded_rect(draw, box, radius, fill):
-    draw.rounded_rectangle(box, radius=radius, fill=fill)
-
-
-def make_icon(size: int = 512) -> Image.Image:
-    s = 4  # supersample
-    n = size * s
-    img = Image.new("RGBA", (n, n), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-
-    # Background: rounded square with a soft diagonal blue gradient.
-    bg = Image.new("RGBA", (n, n), (0, 0, 0, 0))
-    grad = Image.new("RGBA", (n, n))
-    top = (96, 148, 255)
-    bottom = (67, 96, 255)
-    gp = grad.load()
-    for y in range(n):
-        t = y / max(1, n - 1)
-        r = int(top[0] + (bottom[0] - top[0]) * t)
-        g = int(top[1] + (bottom[1] - top[1]) * t)
-        b = int(top[2] + (bottom[2] - top[2]) * t)
-        for x in range(n):
-            gp[x, y] = (r, g, b, 255)
-    mask = Image.new("L", (n, n), 0)
-    md = ImageDraw.Draw(mask)
-    pad = int(n * 0.055)
-    md.rounded_rectangle((pad, pad, n - pad, n - pad), radius=int(n * 0.235), fill=255)
-    bg.paste(grad, (0, 0), mask)
-    img = bg
-    d = ImageDraw.Draw(img)
-
-    # Five white voice bars, like a small waveform.
-    cx, cy = n / 2, n / 2
-    heights = [0.17, 0.30, 0.44, 0.27, 0.15]
-    bar_w = n * 0.070
-    gap = n * 0.047
-    total = len(heights) * bar_w + (len(heights) - 1) * gap
-    x0 = cx - total / 2
-    for i, hfrac in enumerate(heights):
-        h = n * hfrac
-        left = x0 + i * (bar_w + gap)
-        top_y = cy - h / 2
-        d.rounded_rectangle((left, top_y, left + bar_w, top_y + h), radius=bar_w / 2, fill=(255, 255, 255, 255))
-
-    # Soft inner highlight ring.
-    d.rounded_rectangle((pad, pad, n - pad, n - pad), radius=int(n * 0.235),
-                        outline=(255, 255, 255, 46), width=max(1, int(n * 0.012)))
-    return img.resize((size, size), Image.LANCZOS)
+ICO_SIZES = (16, 20, 24, 32, 40, 48, 64, 128, 256)
 
 
-def make_tray() -> Image.Image:
-    """A small monochrome-friendly tray icon: white bars on transparent."""
-    n = 64 * 4
-    img = Image.new("RGBA", (n, n), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    heights = [0.34, 0.62, 0.86, 0.58, 0.32]
-    bar_w = n * 0.105
-    gap = n * 0.072
-    total = len(heights) * bar_w + (len(heights) - 1) * gap
-    x0 = n / 2 - total / 2
-    cy = n / 2
-    for i, hfrac in enumerate(heights):
-        h = n * hfrac
-        left = x0 + i * (bar_w + gap)
-        d.rounded_rectangle((left, cy - h / 2, left + bar_w, cy + h / 2), radius=bar_w / 2,
-                            fill=(235, 242, 255, 255))
-    return img.resize((64, 64), Image.LANCZOS).resize((32, 32), Image.LANCZOS)
+def load_icon(size: int) -> Image.Image:
+    path = BRAND_ICONS / f"icon-{size}.png"
+    if not path.exists():
+        raise SystemExit(f"Missing brand icon export: {path}")
+    image = Image.open(path).convert("RGBA")
+    if image.size != (size, size):
+        image = image.resize((size, size), Image.LANCZOS)
+    return image
+
+
+def write_ico(path: Path, images: list[Image.Image]) -> None:
+    """Write a PNG-compressed ICO (Windows Vista+) with one crisp image per size."""
+    header = struct.pack("<HHH", 0, 1, len(images))
+    entries: list[bytes] = []
+    blobs: list[bytes] = []
+    offset = 6 + 16 * len(images)
+    for image in images:
+        buffer = io.BytesIO()
+        image.save(buffer, format="PNG", optimize=True)
+        data = buffer.getvalue()
+        width, height = image.size
+        entries.append(struct.pack(
+            "<BBBBHHII",
+            0 if width >= 256 else width,
+            0 if height >= 256 else height,
+            0, 0, 1, 32, len(data), offset,
+        ))
+        blobs.append(data)
+        offset += len(data)
+    path.write_bytes(header + b"".join(entries) + b"".join(blobs))
 
 
 def main() -> int:
     OUT.mkdir(parents=True, exist_ok=True)
-    icon = make_icon(512)
-    icon.save(OUT / "icon.png")
-    icon.save(OUT / "icon.ico", sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
-    tray = make_tray()
-    tray.save(OUT / "tray.png")
-    # A larger tray variant for high-DPI displays.
-    tray.resize((64, 64), Image.LANCZOS).save(OUT / "tray@2x.png")
-    print("Wrote icons to", OUT)
+    load_icon(512).save(OUT / "icon.png")
+    write_ico(OUT / "icon.ico", [load_icon(size) for size in ICO_SIZES])
+    load_icon(32).save(OUT / "tray.png")
+    load_icon(64).save(OUT / "tray@2x.png")
+
+    if not BRAND_MARK.exists():
+        raise SystemExit(f"Missing brand mark: {BRAND_MARK}")
+    shutil.copyfile(BRAND_MARK, OUT / "brand-mark.svg")
+
+    fonts_out = OUT / "fonts"
+    fonts_out.mkdir(parents=True, exist_ok=True)
+    for name in ("Sora-Variable.ttf", "OFL.txt"):
+        source = BRAND_FONTS / name
+        if not source.exists():
+            raise SystemExit(f"Missing brand font file: {source}")
+        shutil.copyfile(source, fonts_out / name)
+    print("Wrote brand icons to", OUT)
     return 0
 
 

@@ -1,0 +1,67 @@
+{
+  "name": "freeflow-desktop",
+  "version": "0.3.0",
+  "private": true,
+  "description": "FreeFlow: free, open-source, local-first dictation for Windows",
+  "main": "src/main.js",
+  "author": "FreeFlow contributors",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "smoke": "electron . --smoke",
+    "backend:build": "node scripts/build-core.js",
+    "pack": "npm run backend:build && electron-builder --win --dir",
+    "dist": "npm run backend:build && electron-builder --win nsis",
+    "dist:portable": "npm run backend:build && electron-builder --win portable"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "com.freeflow.dictation",
+    "productName": "FreeFlow",
+    "copyright": "Copyright © 2026 FreeFlow contributors",
+    "directories": {
+      "output": "release",
+      "buildResources": "assets"
+    },
+    "files": [
+      "src/**/*",
+      "renderer/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../dist-core/freeflow-core",
+        "to": "core",
+        "filter": ["**/*"]
+      }
+    ],
+    "asar": true,
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        }
+      ],
+      "icon": "assets/icon.ico",
+      "artifactName": "FreeFlow-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "FreeFlow",
+      "uninstallDisplayName": "FreeFlow",
+      "runAfterFinish": true
+    },
+    "portable": {
+      "artifactName": "FreeFlow-Portable-${version}.${ext}"
+    }
+  }
+}

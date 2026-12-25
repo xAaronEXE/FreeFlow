@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; script-src 'self'">
+  <title>FreeFlow Bar</title>
+  <link rel="stylesheet" href="bar.css">
+</head>
+<body>
+  <div class="bar-root" id="barRoot" data-state="idle">
+    <!-- Idle: thin outlined capsule at the right edge. -->
+    <div class="capsule" id="capsule" aria-hidden="true"></div>
+
+    <!-- Hover / active: label, tall mic button, round Hub button with status dot. -->
+    <div class="cluster" id="cluster">
+      <div class="label" id="barLabel">
+        <span id="labelPrefix">Dictate</span><strong id="labelStrong" hidden>Ctrl+Alt</strong>
+      </div>
+      <div class="buttons">
+        <button class="mic-btn" id="micBtn" type="button" tabindex="-1" aria-label="Start hands-free dictation">
+          <span class="mic-icon" id="micIcon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-5a3.5 3.5 0 0 0-7 0v5A3.5 3.5 0 0 0 12 15Z"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0"/><path d="M12 18v3"/><path d="M8.5 21h7"/></svg>
+          </span>
+          <span class="spinner" id="micSpinner" aria-hidden="true" hidden></span>
+        </button>
+        <button class="hub-btn" id="hubBtn" type="button" tabindex="-1" aria-label="Open FreeFlow" title="Open FreeFlow">
+          <span class="ring-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.6" fill="none" stroke="currentColor" stroke-width="1.9"/><circle cx="12" cy="12" r="3.6" fill="currentColor"/></svg>
+          </span>
+          <span class="badge-dot" id="badgeDot" aria-hidden="true"></span>
+        </button>
+      </div>
+    </div>
+  </div>
+  <script src="bar.js"></script>
+</body>
+</html>

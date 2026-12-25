@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+build/
+dist/
+build-core/
+dist-core/
+.pytest_cache/
+*.log
+desktop/node_modules/
+desktop/release/

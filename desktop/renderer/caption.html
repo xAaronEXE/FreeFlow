@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; script-src 'self'">
+  <title>FreeFlow Caption</title>
+  <link rel="stylesheet" href="caption.css">
+</head>
+<body>
+  <div class="caption" id="caption" data-mode="idle">
+    <div class="caption-head">
+      <span class="caption-dot" id="captionDot" aria-hidden="true"></span>
+      <span class="caption-label" id="captionLabel">FreeFlow</span>
+      <span class="caption-hint" id="captionHint"></span>
+    </div>
+    <div class="caption-text" id="captionText"></div>
+  </div>
+  <script src="caption.js"></script>
+</body>
+</html>

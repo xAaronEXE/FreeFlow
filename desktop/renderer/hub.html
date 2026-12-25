@@ -1,0 +1,459 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; script-src 'self'; font-src 'self'">
+  <title>FreeFlow</title>
+  <link rel="stylesheet" href="hub.css">
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 32 32" width="32" height="32"><rect x="1" y="1" width="30" height="30" rx="9" fill="url(#bm)"/><g fill="#fff"><rect x="8" y="12.2" width="2.2" height="7.6" rx="1.1"/><rect x="11.7" y="9.4" width="2.2" height="13.2" rx="1.1"/><rect x="15.4" y="7.4" width="2.2" height="17.2" rx="1.1"/><rect x="19.1" y="10.4" width="2.2" height="11.2" rx="1.1"/><rect x="22.8" y="13" width="2.2" height="6" rx="1.1"/></g><defs><linearGradient id="bm" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7aa7ff"/><stop offset="1" stop-color="#456eff"/></linearGradient></defs></svg>
+      </div>
+      <div class="brand-text">
+        <span class="brand-name">FreeFlow</span>
+        <span class="brand-tag">Voice to text</span>
+      </div>
+    </div>
+
+    <nav class="nav" id="nav" aria-label="Main">
+      <button class="nav-item active" type="button" data-view="home">
+        <svg viewBox="0 0 24 24"><path d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-5a3.5 3.5 0 0 0-7 0v5A3.5 3.5 0 0 0 12 15Z"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0"/><path d="M12 18v3"/><path d="M8.5 21h7"/></svg>
+        <span>Dictate</span>
+      </button>
+      <button class="nav-item" type="button" data-view="history">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>
+        <span>History</span>
+        <span class="nav-badge" id="historyBadge" hidden>0</span>
+      </button>
+      <button class="nav-item" type="button" data-view="dictionary">
+        <svg viewBox="0 0 24 24"><path d="M5 4.5h9.5a2.5 2.5 0 0 1 2.5 2.5v12.5H7.5A2.5 2.5 0 0 1 5 17V4.5Z"/><path d="M5 17a2.5 2.5 0 0 1 2.5-2.5H17"/><path d="M9 8.5h4.5"/></svg>
+        <span>Dictionary</span>
+      </button>
+      <button class="nav-item" type="button" data-view="snippets">
+        <svg viewBox="0 0 24 24"><path d="M13 3 5.5 13h5L9.8 21l7.7-10.2h-5.1L13 3Z"/></svg>
+        <span>Snippets</span>
+      </button>
+      <button class="nav-item" type="button" data-view="shortcuts">
+        <svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2.5"/><path d="M7 10h.01M10.3 10h.01M13.7 10h.01M17 10h.01M8 14h8"/></svg>
+        <span>Shortcuts</span>
+      </button>
+      <button class="nav-item" type="button" data-view="settings">
+        <svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></svg>
+        <span>Settings</span>
+      </button>
+    </nav>
+
+    <div class="sidebar-foot">
+      <div class="model-chip" id="modelChip" data-state="loading">
+        <span class="model-dot"></span>
+        <div class="model-text">
+          <strong id="modelName">Speech model</strong>
+          <span id="modelStatus">Connecting…</span>
+        </div>
+      </div>
+      <div class="privacy-line">
+        <svg viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="9.5" rx="2.5"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></svg>
+        <span>Audio and text stay on this PC.</span>
+      </div>
+      <div class="version-line"><span id="versionLabel">FreeFlow</span><span>MIT License</span></div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div class="topbar">
+      <div class="engine-pill" id="enginePill" data-state="loading">
+        <span class="dot"></span><span id="enginePillText">Starting engine…</span>
+      </div>
+    </div>
+
+    <div class="content" id="content">
+
+      <!-- ============================== DICTATE ============================== -->
+      <section class="view active" id="view-home" aria-label="Dictate">
+        <div class="view-head">
+          <div>
+            <h1>Dictate</h1>
+            <p class="sub">Speak anywhere. FreeFlow types into the app you were using.</p>
+          </div>
+        </div>
+
+        <div class="hero" id="hero" data-state="idle">
+          <div class="hero-main">
+            <div class="status-orb" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-5a3.5 3.5 0 0 0-7 0v5A3.5 3.5 0 0 0 12 15Z"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0"/><path d="M12 18v3"/><path d="M8.5 21h7"/></svg>
+            </div>
+            <div class="hero-copy">
+              <div class="eyebrow" id="statusEyebrow">READY</div>
+              <h2 id="heroTitle">Ready when you are</h2>
+              <p id="heroSub">Hold your push-to-talk keys, speak, then release. The text lands in your active app.</p>
+              <div class="hero-keys" id="heroKeys"></div>
+              <div class="hero-actions" id="heroActions"></div>
+            </div>
+          </div>
+          <div class="live" id="liveBox" hidden>
+            <div class="live-head"><span class="live-dot"></span><span id="liveLabel">Live transcript</span></div>
+            <div class="live-text" id="liveText"></div>
+          </div>
+        </div>
+
+        <div class="notice hidden" id="noticeBanner"></div>
+
+        <div class="stats">
+          <div class="stat">
+            <span class="stat-label">Words today</span>
+            <strong id="statWords">0</strong>
+            <span class="stat-hint" id="statWordsHint">No dictations yet today</span>
+          </div>
+          <div class="stat">
+            <span class="stat-label">Dictations today</span>
+            <strong id="statCount">0</strong>
+            <span class="stat-hint">Saved in local history</span>
+          </div>
+          <div class="stat">
+            <span class="stat-label">Avg. insert time</span>
+            <strong id="statSpeed">—</strong>
+            <span class="stat-hint">From release to text</span>
+          </div>
+        </div>
+
+        <div class="card result-card" id="resultCard" hidden>
+          <div class="card-head">
+            <div class="card-title"><span class="mini-dot ok" id="resultDot"></span><span id="resultTitle">Last dictation</span></div>
+            <div class="result-actions">
+              <span class="chip" id="resultChip"></span>
+              <button class="btn small ghost" id="copyResult" type="button">Copy</button>
+            </div>
+          </div>
+          <p class="result-text" id="resultText"></p>
+          <p class="result-note" id="resultNote" hidden></p>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title">Recent dictations</div>
+            <button class="link-btn" id="viewAllHistory" type="button">View all</button>
+          </div>
+          <div class="recent-list" id="recentList"></div>
+        </div>
+      </section>
+
+      <!-- ============================== HISTORY ============================== -->
+      <section class="view" id="view-history" aria-label="History">
+        <div class="view-head">
+          <div>
+            <h1>History</h1>
+            <p class="sub">Every dictation is saved in a local file on this PC.</p>
+          </div>
+          <button class="btn ghost danger" id="clearHistory" type="button">Clear history</button>
+        </div>
+        <div class="toolbar">
+          <div class="search">
+            <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>
+            <input id="historySearch" type="search" placeholder="Search transcripts or apps…" autocomplete="off" spellcheck="false">
+          </div>
+          <span class="count" id="historyCount"></span>
+        </div>
+        <div class="history-list" id="historyList"></div>
+      </section>
+
+      <!-- ============================== DICTIONARY ============================== -->
+      <section class="view" id="view-dictionary" aria-label="Dictionary">
+        <div class="view-head">
+          <div>
+            <h1>Dictionary</h1>
+            <p class="sub">Teach FreeFlow names and words it should spell your way.</p>
+          </div>
+          <button class="btn primary" id="saveDictionary" type="button">Save dictionary</button>
+        </div>
+        <div class="card">
+          <div class="row-head dict-grid">
+            <span>Heard as</span><span>Write as</span><span></span>
+          </div>
+          <div class="rows" id="dictRows"></div>
+          <div class="rows-foot">
+            <button class="btn ghost small" id="addDictRow" type="button">+ Add word</button>
+            <span class="hint">Leave “Write as” empty to keep your spelling. Terms also help the speech model hear them.</span>
+          </div>
+        </div>
+        <p class="example-line">Example: <span class="mono">free flow</span> → <span class="mono">FreeFlow</span>, or <span class="mono">kuber netties</span> → <span class="mono">Kubernetes</span>.</p>
+      </section>
+
+      <!-- ============================== SNIPPETS ============================== -->
+      <section class="view" id="view-snippets" aria-label="Snippets">
+        <div class="view-head">
+          <div>
+            <h1>Snippets</h1>
+            <p class="sub">Say a short phrase. FreeFlow writes the whole block.</p>
+          </div>
+          <button class="btn primary" id="saveSnippets" type="button">Save snippets</button>
+        </div>
+        <div class="card">
+          <div class="row-head snip-grid">
+            <span>When you say</span><span>Write this</span><span></span>
+          </div>
+          <div class="rows" id="snippetRows"></div>
+          <div class="rows-foot">
+            <button class="btn ghost small" id="addSnippetRow" type="button">+ Add snippet</button>
+            <span class="hint">The spoken trigger must match the full phrase. Use line breaks inside the text if you like.</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================== SHORTCUTS ============================== -->
+      <section class="view" id="view-shortcuts" aria-label="Shortcuts">
+        <div class="view-head">
+          <div>
+            <h1>Shortcuts</h1>
+            <p class="sub">Use your own keys. Shortcuts work in every app and pause while this window is active.</p>
+          </div>
+          <button class="btn primary" id="saveShortcuts" type="button">Save shortcuts</button>
+        </div>
+
+        <div class="shortcut-grid" id="shortcutGrid"></div>
+        <p class="hint conflict-note" id="shortcutConflict" hidden>Push-to-talk and hands-free use the same keys. Choose different shortcuts before saving.</p>
+
+        <div class="card sliders-card">
+          <div class="card-title spaced">Timing</div>
+          <div class="slider-row">
+            <div class="slider-copy">
+              <label for="shortTap">Ignore very short taps</label>
+              <span class="hint">A press shorter than this is treated as an accidental tap and is not recorded.</span>
+            </div>
+            <div class="slider-control">
+              <input type="range" id="shortTap" min="150" max="1500" step="50" value="500">
+              <output id="shortTapOut" for="shortTap">500 ms</output>
+            </div>
+          </div>
+          <div class="slider-row">
+            <div class="slider-copy">
+              <label for="cancelWindow">Cancel window</label>
+              <span class="hint">If you press another key this soon after push-to-talk starts, the recording is cancelled, so app shortcuts still work.</span>
+            </div>
+            <div class="slider-control">
+              <input type="range" id="cancelWindow" min="0" max="3000" step="50" value="1000">
+              <output id="cancelWindowOut" for="cancelWindow">1000 ms</output>
+            </div>
+          </div>
+        </div>
+
+        <div class="card tips-card">
+          <div class="card-head">
+            <div class="card-title">How the shortcuts work</div>
+            <button class="btn ghost small" id="resetShortcuts" type="button">Reset to defaults</button>
+          </div>
+          <ul class="tips-list">
+            <li><strong>Hold</strong> push-to-talk, speak, then release. FreeFlow inserts the text after a short pause.</li>
+            <li><strong>Hands-free:</strong> press the hands-free keys to start, then press them again to stop and insert.</li>
+            <li><strong>Double-tap</strong> push-to-talk to lock hands-free recording without holding the keys.</li>
+            <li><strong>Cancel:</strong> press the cancel key while recording, or while FreeFlow is still transcribing, to discard the text.</li>
+            <li>If the hands-free shortcut starts with the push-to-talk keys, for example <span class="mono">Ctrl+Alt</span> and <span class="mono">Ctrl+Alt+Space</span>, keep holding the shared keys and tap the last key.</li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- ============================== SETTINGS ============================== -->
+      <section class="view" id="view-settings" aria-label="Settings">
+        <div class="view-head">
+          <div>
+            <h1>Settings</h1>
+            <p class="sub">Choose the model, microphone, cleanup rules and data options.</p>
+          </div>
+          <button class="btn primary" id="saveSettings" type="button">Save settings</button>
+        </div>
+
+        <div class="card settings-card">
+          <div class="card-title spaced">Speech recognition</div>
+          <div class="field">
+            <span class="field-label">Engine</span>
+            <div class="seg" id="providerSeg" role="radiogroup" aria-label="Speech recognition engine">
+              <label><input type="radio" name="asr_provider" value="local"><span><strong>Local &amp; offline</strong><small>Private. Runs on this PC with Whisper.</small></span></label>
+              <label><input type="radio" name="asr_provider" value="websocket"><span><strong>Remote WebSocket</strong><small>Connect to your own streaming ASR server.</small></span></label>
+            </div>
+          </div>
+
+          <div id="localFields">
+            <div class="grid-2">
+              <div class="field">
+                <label class="field-label" for="modelSelect">Model</label>
+                <select id="modelSelect"></select>
+                <span class="hint">Bigger models are more accurate and slower. The model downloads once on first use.</span>
+              </div>
+              <div class="field">
+                <label class="field-label" for="languageSelect">Language</label>
+                <select id="languageSelect"></select>
+                <span class="hint">English-only models (*.en) work best with English. Pick a multilingual model for other languages.</span>
+              </div>
+              <div class="field">
+                <label class="field-label" for="deviceSelect">Device</label>
+                <select id="deviceSelect">
+                  <option value="cpu">CPU</option>
+                  <option value="cuda">NVIDIA GPU (CUDA)</option>
+                  <option value="auto">Auto (try GPU, then CPU)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label class="field-label" for="computeSelect">Precision</label>
+                <select id="computeSelect">
+                  <option value="int8">int8 (fast, small memory)</option>
+                  <option value="float16">float16 (GPU)</option>
+                  <option value="int8_float16">int8_float16 (mixed)</option>
+                  <option value="auto">auto</option>
+                </select>
+              </div>
+              <div class="field">
+                <label class="field-label" for="beamSelect">Beam size</label>
+                <select id="beamSelect">
+                  <option value="1">1 — fastest</option>
+                  <option value="2">2</option>
+                  <option value="3">3 — balanced</option>
+                  <option value="4">4</option>
+                  <option value="5">5 — most accurate</option>
+                </select>
+              </div>
+            </div>
+            <div class="checks">
+              <label class="check"><input type="checkbox" id="vadFilter"><span><strong>Filter silence</strong><small>Skip quiet parts with voice activity detection.</small></span></label>
+              <label class="check"><input type="checkbox" id="partialPreview"><span><strong>Live preview</strong><small>Show rough words while you speak.</small></span></label>
+              <label class="check"><input type="checkbox" id="dictionaryPrompt"><span><strong>Dictionary hints</strong><small>Send dictionary words to the model to help it hear them.</small></span></label>
+            </div>
+          </div>
+
+          <div id="wsFields" hidden>
+            <div class="field">
+              <label class="field-label" for="wsUrl">Server URL</label>
+              <input type="text" id="wsUrl" placeholder="wss://asr.example.com/v1/dictation" autocomplete="off" spellcheck="false">
+              <span class="hint">FreeFlow speaks the open JSON protocol in <span class="mono">docs/websocket-contract.md</span>. The local test server is <span class="mono">python -m freeflow fake-server</span>.</span>
+            </div>
+            <div class="grid-2">
+              <div class="field">
+                <label class="field-label" for="wsToken">Token</label>
+                <input type="password" id="wsToken" placeholder="Bearer token" autocomplete="off">
+              </div>
+              <div class="field">
+                <label class="field-label" for="wsCommitTimeout">Commit timeout (ms)</label>
+                <input type="number" id="wsCommitTimeout" min="200" max="30000" step="100">
+              </div>
+              <div class="field">
+                <label class="field-label" for="wsConnectTimeout">Connect timeout (ms)</label>
+                <input type="number" id="wsConnectTimeout" min="200" max="10000" step="100">
+              </div>
+              <div class="field">
+                <label class="field-label" for="wsAuthTimeout">Auth timeout (ms)</label>
+                <input type="number" id="wsAuthTimeout" min="200" max="10000" step="100">
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card settings-card">
+          <div class="card-title spaced">Microphone &amp; insertion</div>
+          <div class="field">
+            <label class="field-label" for="inputDevice">Microphone</label>
+            <div class="inline-control">
+              <select id="inputDevice"><option value="default">System default microphone</option></select>
+              <button class="btn ghost small" id="refreshDevices" type="button">Refresh</button>
+            </div>
+            <span class="hint">FreeFlow uses 16 kHz mono audio. Any microphone is resampled automatically.</span>
+          </div>
+          <div class="grid-2">
+            <div class="field">
+              <label class="field-label" for="insertMethod">Insert method</label>
+              <select id="insertMethod">
+                <option value="auto">Auto — paste, then type if needed</option>
+                <option value="clipboard">Clipboard paste (Ctrl+V)</option>
+                <option value="type">Type as Unicode keys</option>
+              </select>
+              <span class="hint">Auto never overwrites an image or files on the clipboard.</span>
+            </div>
+          </div>
+          <div class="checks">
+            <label class="check"><input type="checkbox" id="restoreClipboard"><span><strong>Restore clipboard after paste</strong><small>Puts your copied text back after FreeFlow pastes the transcript.</small></span></label>
+          </div>
+        </div>
+
+        <div class="card settings-card">
+          <div class="card-title spaced">Cleanup</div>
+          <div class="checks">
+            <label class="check"><input type="checkbox" id="cleanupEnabled"><span><strong>Clean up transcripts</strong><small>Master switch for all text cleanup below.</small></span></label>
+            <label class="check"><input type="checkbox" id="removeFillers"><span><strong>Remove filler words</strong><small>Drops “um”, “uh”, “you know” and similar.</small></span></label>
+            <label class="check"><input type="checkbox" id="resolveCorrections"><span><strong>Resolve spoken corrections</strong><small>“Meet at 6, actually 7” becomes “Meet at 7”.</small></span></label>
+            <label class="check"><input type="checkbox" id="capitalize"><span><strong>Fix capitalization</strong><small>Capitalize sentences and the word “I”.</small></span></label>
+          </div>
+          <div class="divider"></div>
+          <div class="checks">
+            <label class="check"><input type="checkbox" id="llmEnabled"><span><strong>AI cleanup (optional)</strong><small>Send transcript text to any OpenAI-compatible chat API for a light rewrite. Off by default.</small></span></label>
+          </div>
+          <div id="llmFields" class="llm-fields">
+            <div class="grid-2">
+              <div class="field">
+                <label class="field-label" for="llmBaseUrl">API base URL</label>
+                <input type="text" id="llmBaseUrl" placeholder="https://api.openai.com/v1" autocomplete="off" spellcheck="false">
+              </div>
+              <div class="field">
+                <label class="field-label" for="llmModel">Model</label>
+                <input type="text" id="llmModel" placeholder="gpt-4o-mini" autocomplete="off" spellcheck="false">
+              </div>
+              <div class="field">
+                <label class="field-label" for="llmApiKey">API key</label>
+                <input type="password" id="llmApiKey" placeholder="sk-…" autocomplete="off">
+                <span class="hint">Stored only in your local config file.</span>
+              </div>
+              <div class="field">
+                <label class="field-label" for="llmTimeout">Timeout (ms)</label>
+                <input type="number" id="llmTimeout" min="200" max="10000" step="100">
+              </div>
+            </div>
+            <p class="hint">A safety guard rejects any answer that adds or repeats words you did not say. On error or timeout, FreeFlow uses the rule-based text instead.</p>
+          </div>
+        </div>
+
+        <div class="card settings-card">
+          <div class="card-title spaced">Data, overlay &amp; about</div>
+          <div class="grid-2">
+            <div class="field">
+              <label class="field-label" for="historyLimit">History limit</label>
+              <input type="number" id="historyLimit" min="0" max="5000" step="10">
+              <span class="hint">0 turns history off. The file stays on this PC.</span>
+            </div>
+          </div>
+          <div class="checks">
+            <label class="check"><input type="checkbox" id="historyEnabled"><span><strong>Save dictation history</strong><small>Keep the text and timing of each dictation for the History view.</small></span></label>
+            <label class="check"><input type="checkbox" id="showOverlay"><span><strong>Show floating bar</strong><small>The slim bar on the right edge of the screen. Click it to start or stop hands-free dictation.</small></span></label>
+          </div>
+          <div class="divider"></div>
+          <div class="about-row">
+            <div class="about-text">
+              <strong>FreeFlow <span id="aboutVersion"></span></strong>
+              <span id="aboutEngine" class="hint">Local-first dictation. MIT License.</span>
+            </div>
+            <button class="btn ghost small" id="openDataFolder" type="button">Open data folder</button>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<div class="modal-backdrop hidden" id="captureModal">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="captureTitle">
+    <div class="modal-eyebrow">Custom shortcut</div>
+    <h2 id="captureTitle">Press a shortcut</h2>
+    <p class="modal-sub" id="captureSub">Hold the keys together, then release. Modifier keys alone are fine, for example Ctrl + Alt.</p>
+    <div class="capture-display" id="captureDisplay"><span class="capture-empty">Waiting for keys…</span></div>
+    <div class="capture-error" id="captureError" role="alert"></div>
+    <div class="modal-actions">
+      <button class="btn ghost" id="captureCancel" type="button">Cancel</button>
+      <button class="btn primary" id="captureUse" type="button" disabled>Use shortcut</button>
+    </div>
+  </div>
+</div>
+
+<script src="hub.js"></script>
+</body>
+</html>

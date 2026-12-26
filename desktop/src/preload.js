@@ -52,7 +52,7 @@ if (role === 'update') {
       return () => updateListeners.delete(cb);
     },
     updateReady: () => ipcRenderer.send('update:ready'),
-    openUpdate: () => ipcRenderer.invoke('update:open'),
+    installUpdate: () => ipcRenderer.invoke('update:install'),
     dismissUpdate: () => ipcRenderer.invoke('update:dismiss'),
   });
 } else if (role !== 'hub') {
@@ -83,6 +83,7 @@ if (role === 'update') {
     backupData: () => ipcRenderer.invoke('data:backup'),
     restoreData: () => ipcRenderer.invoke('data:restore'),
     checkUpdates: () => ipcRenderer.invoke('updates:check'),
+    installUpdate: () => ipcRenderer.invoke('update:install'),
     openExternal: (url) => ipcRenderer.invoke('open-external', String(url || '')),
     speedTestInfo: () => ipcRenderer.invoke('speedtest:info'),
     speedTestScore: (payload) => ipcRenderer.invoke('speedtest:score', payload || {}),

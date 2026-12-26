@@ -208,6 +208,10 @@ function applyState(snapshot) {
   const history = Array.isArray(snapshot.history) ? snapshot.history : [];
   const historyKey = history.length + '|' + ((history[0] && history[0].ts) || '') + '|' + ((history[0] && history[0].text) || '');
   const insights = snapshot.insights || null;
+  const vocabulary = (insights && insights.vocabulary) || {};
+  const vocabWords = Array.isArray(vocabulary.words)
+    ? vocabulary.words.map((item) => item && item.word).join(',')
+    : '';
   const insightsKey = insights
     ? [
         insights.totals.dictations,
@@ -221,6 +225,10 @@ function applyState(snapshot) {
         insights.pace.time_saved_seconds,
         insights.activity.streak_days,
         insights.profile.raw_words,
+        vocabWords,
+        vocabulary.learned || 0,
+        (Array.isArray(vocabulary.upgrades) ? vocabulary.upgrades.length : 0),
+        (Array.isArray(vocabulary.filler_tips) ? vocabulary.filler_tips.length : 0),
       ].join('|')
     : `none|${snapshot.connected ? 'connected' : 'waiting'}`;
   const historyChanged = historyKey !== ui.historyKey;
@@ -912,6 +920,9 @@ function renderInsights() {
   profileCard.appendChild(lists);
   body.appendChild(profileCard);
 
+  // Grow your vocabulary card (from the talk profile and top words).
+  renderVocabularyCard(body);
+
   // Activity and apps.
   const cols = el('div', 'insights-cols');
   const activityCard = el('div', 'card activity-card');
@@ -977,6 +988,96 @@ function renderInsights() {
 
   body.appendChild(el('p', 'hint insights-note',
     'Insights use only your saved history on this PC. Word counts are estimates. The talk profile uses simple rules, not an AI model, and its word lists are tuned for English.'));
+}
+
+function renderVocabularyCard(body) {
+  const state = ui.state;
+  const data = state && state.insights && state.insights.vocabulary;
+  if (!data) return;
+  const card = el('div', 'card vocab-card');
+  card.id = 'vocabCard';
+  const head = el('div', 'card-head');
+  head.appendChild(el('div', 'card-title', 'Grow your vocabulary'));
+  head.appendChild(el('span', 'chip accent', 'From your Insights'));
+  card.appendChild(head);
+  card.appendChild(el('p', 'hint', 'Words picked from your talk profile. It stays on this PC and uses simple rules, not an AI model.'));
+
+  const wordsBlock = el('div', 'profile-block');
+  wordsBlock.appendChild(el('div', 'profile-block-title', 'Words to try today'));
+  const wordList = el('div', 'vocab-words');
+  wordList.id = 'vocabWords';
+  const words = Array.isArray(data.words) ? data.words : [];
+  if (!words.length) {
+    wordList.appendChild(el('span', 'hint', 'You already know every word in the list. Great work!'));
+  }
+  words.forEach((item) => {
+    const row = el('div', 'vocab-word');
+    const copy = el('div', 'vocab-copy');
+    copy.appendChild(el('strong', 'vocab-word-name', item.word));
+    if (item.meaning) copy.appendChild(el('span', 'vocab-meaning', item.meaning));
+    if (item.example) copy.appendChild(el('em', 'vocab-example', item.example));
+    row.appendChild(copy);
+    const btn = el('button', 'btn ghost small vocab-add');
+    btn.type = 'button';
+    btn.textContent = '+ Add to dictionary';
+    btn.title = `Add ${item.word} to your dictionary so FreeFlow knows it`;
+    btn.addEventListener('click', async () => {
+      if (!ui.state || !ui.state.config) return;
+      const word = String(item.word || '').trim();
+      if (!word) return;
+      const dictionary = { ...(ui.state.config.dictionary || {}) };
+      const exists = Object.entries(dictionary).some(([key, value]) =>
+        String(key).trim().toLowerCase() === word.toLowerCase() || String(value).trim().toLowerCase() === word.toLowerCase());
+      if (!exists) dictionary[word] = word;
+      btn.disabled = true;
+      try {
+        const saved = await saveConfigFor('dictionary', { ...ui.state.config, dictionary }, `Added “${word}” to your dictionary.`);
+        if (saved) renderInsights();
+        else btn.disabled = false;
+      } catch (err) {
+        btn.disabled = false;
+        showToast(errText(err), 'error');
+      }
+    });
+    row.appendChild(btn);
+    wordList.appendChild(row);
+  });
+  wordsBlock.appendChild(wordList);
+  card.appendChild(wordsBlock);
+
+  const upgrades = Array.isArray(data.upgrades) ? data.upgrades : [];
+  const fillerTips = Array.isArray(data.filler_tips) ? data.filler_tips : [];
+  const cols = el('div', 'vocab-lists');
+  const upgradeBlock = el('div', 'profile-block');
+  upgradeBlock.appendChild(el('div', 'profile-block-title', 'Better words for words you use'));
+  const upgradeList = el('ul', 'plain-list');
+  upgradeList.id = 'vocabUpgrades';
+  upgrades.forEach((item) => {
+    if (!item || !item.tip) return;
+    upgradeList.appendChild(el('li', '', item.tip));
+  });
+  if (!upgradeList.children.length) {
+    upgradeList.appendChild(el('li', 'muted', 'No word swaps yet. Use a common word a few times and check back.'));
+  }
+  upgradeBlock.appendChild(upgradeList);
+  cols.appendChild(upgradeBlock);
+
+  const fillerBlock = el('div', 'profile-block');
+  fillerBlock.appendChild(el('div', 'profile-block-title', 'Filler swaps'));
+  const fillerList = el('ul', 'plain-list');
+  fillerList.id = 'vocabFillers';
+  fillerTips.forEach((item) => {
+    if (!item || !item.line) return;
+    fillerList.appendChild(el('li', '', item.line));
+  });
+  if (!fillerList.children.length) {
+    fillerList.appendChild(el('li', 'muted', 'No filler swaps found.'));
+  }
+  fillerBlock.appendChild(fillerList);
+  cols.appendChild(fillerBlock);
+  card.appendChild(cols);
+
+  body.appendChild(card);
 }
 
 function renderSpeedCard(body) {
@@ -2248,20 +2349,34 @@ async function runUpdateCheck(showResultToast = true) {
 
 function renderUpdateInfo(state) {
   const info = (state && state.updateInfo) || {};
+  const percent = Math.max(0, Math.min(100, Number(info.progress) || 0));
+  const downloading = Boolean(info.downloading);
+  const installing = Boolean(info.installing);
+  const failed = Boolean(info.available) && !downloading && !installing && Boolean(info.message);
   const btn = $('#updateButton');
   if (btn) {
     const status = info.status || 'idle';
     let name = 'idle';
     let label = 'Check updates';
     let tip = 'Check GitHub Releases for a newer version';
-    if (status === 'checking') {
+    if (installing) {
+      name = 'installing';
+      label = 'Restarting…';
+      tip = 'FreeFlow will close, install the update and open again.';
+    } else if (downloading) {
+      name = 'downloading';
+      label = percent > 0 ? `Updating ${percent}%` : 'Updating…';
+      tip = 'FreeFlow is downloading the update. It installs when the download is done.';
+    } else if (status === 'checking') {
       name = 'checking';
       label = 'Checking…';
       tip = 'Checking GitHub Releases…';
     } else if (status === 'ok' && info.available) {
       name = 'available';
-      label = info.latest ? `Update ${info.latest}` : 'Update available';
-      tip = `Update ${info.latest || ''} is available. Click to open the release page.`;
+      label = failed ? 'Retry update' : (info.latest ? `Update ${info.latest}` : 'Update available');
+      tip = failed
+        ? `${info.message || 'The update did not finish.'} Click to try again.`
+        : `Click to install ${info.latest || 'the update'}. FreeFlow will open again when it is done.`;
     } else if (status === 'ok') {
       name = 'current';
       label = 'Up to date';
@@ -2280,13 +2395,17 @@ function renderUpdateInfo(state) {
   const statusEl = $('#updateStatus');
   if (statusEl) {
     const channelName = info.channel === 'prerelease' ? 'beta' : 'stable';
-    if (info.status === 'checking') statusEl.textContent = 'Checking for updates…';
-    else if (info.status === 'ok') {
+    if (installing) statusEl.textContent = 'FreeFlow is closing to install the update. It will open again on the new version.';
+    else if (downloading) statusEl.textContent = percent > 0 ? `Downloading the update… ${percent}%` : 'Downloading the update…';
+    else if (info.status === 'checking') statusEl.textContent = 'Checking for updates…';
+    else if (info.status === 'ok' && info.available) {
+      statusEl.textContent = failed
+        ? info.message
+        : `Update ${info.latest} is available on the ${channelName} channel. Click Update ${info.latest} to install it.`;
+    } else if (info.status === 'ok') {
       const rawVersion = (state && state.appInfo && state.appInfo.version) || info.current || '';
       const version = rawVersion ? 'v' + String(rawVersion).replace(/^v/i, '') : '';
-      statusEl.textContent = info.available
-        ? `Update ${info.latest} is available on the ${channelName} channel.`
-        : `You have the latest version${version ? ' (' + version + ')' : ''} on the ${channelName} channel.`;
+      statusEl.textContent = `You have the latest version${version ? ' (' + version + ')' : ''} on the ${channelName} channel.`;
     } else if (info.status === 'error') statusEl.textContent = info.message || 'Could not check for updates right now.';
     else statusEl.textContent = 'FreeFlow checks GitHub Releases for a newer version.';
   }
@@ -2393,10 +2512,12 @@ function bindOnboarding() {
   });
   $('#updateButton').addEventListener('click', async () => {
     const info = (ui.state && ui.state.updateInfo) || {};
-    if (info.available && info.url) {
+    if (info.downloading || info.installing) return;
+    if (info.available) {
       try {
-        const res = await api.openExternal(info.url);
-        if (res && res.ok === false) showToast(res.error || 'Could not open the release page.', 'error');
+        const res = await api.installUpdate();
+        if (res && res.ok === false) showToast(res.error || 'Could not install the update.', 'error');
+        else if (res && res.opened) showToast('Opened the release page in your browser.');
       } catch (err) {
         showToast(errText(err), 'error');
       }

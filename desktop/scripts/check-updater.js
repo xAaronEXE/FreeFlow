@@ -5,16 +5,26 @@
  *   node scripts/check-updater.js
  *
  * Covers version ordering (including pre-releases), Stable/Beta release
- * selection, release normalization and the public fetch call shape.
+ * selection, release normalization, installer asset selection, the download
+ * and SHA-256 check, and the public fetch call shape.
  */
 
 const assert = require('node:assert');
+const crypto = require('node:crypto');
+const { EventEmitter } = require('node:events');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { PassThrough } = require('node:stream');
 const {
   compareVersions,
   isNewerVersion,
   selectRelease,
   fetchLatestRelease,
   normalizeRelease,
+  isAllowedDownloadUrl,
+  sha256File,
+  downloadInstaller,
   updateStateName,
   RELEASES_URL,
 } = require('../src/updater');
@@ -65,6 +75,89 @@ assert.strictEqual(updateStateName({ status: 'error', available: false }), 'erro
 const badUrl = normalizeRelease({ tag_name: 'v9.9.9', html_url: 'https://evil.example/file.exe' }, '0.5.0', 'stable');
 assert.strictEqual(badUrl.url, 'https://github.com/xAaronEXE/FreeFlow/releases/latest');
 
+// Installer asset selection: only the matching setup file of this repo is accepted.
+const shaB = 'b'.repeat(64);
+const downloadBase = 'https://github.com/xAaronEXE/FreeFlow/releases/download/v0.6.1/';
+const releaseWithAsset = {
+  tag_name: 'v0.6.1',
+  draft: false,
+  prerelease: false,
+  html_url: 'https://github.com/xAaronEXE/FreeFlow/releases/tag/v0.6.1',
+  assets: [
+    {
+      name: 'FreeFlow-Setup-0.6.1.exe.blockmap',
+      browser_download_url: downloadBase + 'FreeFlow-Setup-0.6.1.exe.blockmap',
+      size: 219503,
+      state: 'uploaded',
+      digest: 'sha256:' + 'a'.repeat(64),
+    },
+    {
+      name: 'FreeFlow-Setup-0.6.1.exe',
+      browser_download_url: downloadBase + 'FreeFlow-Setup-0.6.1.exe',
+      size: 208956908,
+      state: 'uploaded',
+      digest: 'sha256:' + shaB,
+    },
+  ],
+};
+const assetInfo = normalizeRelease(releaseWithAsset, '0.6.0', 'stable');
+assert.strictEqual(assetInfo.available, true);
+assert.strictEqual(assetInfo.installer_url, downloadBase + 'FreeFlow-Setup-0.6.1.exe');
+assert.strictEqual(assetInfo.installer_name, 'FreeFlow-Setup-0.6.1.exe');
+assert.strictEqual(assetInfo.installer_size, 208956908);
+assert.strictEqual(assetInfo.installer_sha256, shaB);
+assert.strictEqual(normalizeRelease(releaseWithAsset, '0.6.1', 'stable').installer_url, '');
+assert.strictEqual(normalizeRelease({ tag_name: 'v0.6.1', html_url: 'https://github.com/xAaronEXE/FreeFlow/releases/tag/v0.6.1' }, '0.6.0').installer_url, '');
+const wrongRepo = { ...releaseWithAsset, assets: [{ ...releaseWithAsset.assets[1], browser_download_url: 'https://github.com/someone/FreeFlow/releases/download/v0.6.1/FreeFlow-Setup-0.6.1.exe' }] };
+assert.strictEqual(normalizeRelease(wrongRepo, '0.6.0').installer_url, '');
+const wrongTag = { ...releaseWithAsset, assets: [{ ...releaseWithAsset.assets[1], browser_download_url: 'https://github.com/xAaronEXE/FreeFlow/releases/download/v0.6.0/FreeFlow-Setup-0.6.1.exe' }] };
+assert.strictEqual(normalizeRelease(wrongTag, '0.6.0').installer_url, '');
+const wrongName = { ...releaseWithAsset, assets: [{ ...releaseWithAsset.assets[1], name: 'FreeFlow-Setup-0.6.0.exe' }] };
+assert.strictEqual(normalizeRelease(wrongName, '0.6.0').installer_url, '');
+const notUploaded = { ...releaseWithAsset, assets: [{ ...releaseWithAsset.assets[1], state: 'starter' }] };
+assert.strictEqual(normalizeRelease(notUploaded, '0.6.0').installer_url, '');
+const badDigest = { ...releaseWithAsset, assets: [{ ...releaseWithAsset.assets[1], digest: 'md5:abc' }] };
+assert.strictEqual(normalizeRelease(badDigest, '0.6.0').installer_sha256, '');
+assert.strictEqual(updateStateName({ available: true, downloading: true }), 'downloading');
+assert.strictEqual(updateStateName({ available: true, downloading: true, installing: true }), 'installing');
+
+// Download link allowlist: this repo's release path and GitHub file hosts only.
+assert.strictEqual(isAllowedDownloadUrl(downloadBase + 'FreeFlow-Setup-0.6.1.exe'), true);
+assert.strictEqual(isAllowedDownloadUrl('http://github.com/xAaronEXE/FreeFlow/releases/download/v0.6.1/FreeFlow-Setup-0.6.1.exe'), false);
+assert.strictEqual(isAllowedDownloadUrl('https://github.com/xAaronEXE/FreeFlow/releases/download/v0.6.1/FreeFlow-Setup-0.6.1.exe?x=1'), false);
+assert.strictEqual(isAllowedDownloadUrl('https://github.com/xAaronEXE/FreeFlow/releases/download/v0.6.1/other.exe'), false);
+assert.strictEqual(isAllowedDownloadUrl('https://evil.example/FreeFlow-Setup-0.6.1.exe'), false);
+assert.strictEqual(isAllowedDownloadUrl('https://objects.githubusercontent.com/github-production-release-asset/1'), true);
+assert.strictEqual(isAllowedDownloadUrl('https://release-assets.githubusercontent.com/x'), true);
+assert.strictEqual(isAllowedDownloadUrl('https://githubusercontent.com.evil.example/x'), false);
+
+// Fake https.get for download tests (redirect, progress, checksum, limits).
+function fakeResponse(statusCode, headers, chunks) {
+  const res = new PassThrough();
+  res.statusCode = statusCode;
+  res.headers = headers || {};
+  process.nextTick(() => {
+    for (const chunk of chunks || []) res.write(chunk);
+    res.end();
+  });
+  return res;
+}
+function fakeRequest(handler) {
+  const calls = [];
+  const request = (url, options, cb) => {
+    calls.push(url);
+    const req = new EventEmitter();
+    req.destroy = () => {};
+    process.nextTick(() => {
+      const res = handler(url, options, calls);
+      if (res) cb(res);
+    });
+    return req;
+  };
+  request.calls = calls;
+  return request;
+}
+
 (async () => {
   let requested = '';
   const fakeFetch = async (url) => {
@@ -78,7 +171,84 @@ assert.strictEqual(badUrl.url, 'https://github.com/xAaronEXE/FreeFlow/releases/l
   assert.strictEqual(beta.tag_name, 'v0.6.0');
   await assert.rejects(() => fetchLatestRelease('stable', async () => [{ tag_name: 'v1.0.0-beta.1', prerelease: true }]), /No stable release/);
   await assert.rejects(() => fetchLatestRelease('stable', async () => ({ message: 'Bad' })), /Bad update response/);
-  console.log('PASS updater: version ordering, stable/beta selection, normalization, fetch shape');
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ff-updater-test-'));
+  try {
+    const payload = Buffer.from('freeflow installer test bytes '.repeat(200));
+    const payloadSha = crypto.createHash('sha256').update(payload).digest('hex');
+    const dest = path.join(tmp, 'FreeFlow-Setup-0.6.1.exe');
+    const installerUrl = downloadBase + 'FreeFlow-Setup-0.6.1.exe';
+    const assetUrl = 'https://objects.githubusercontent.com/github-production-release-asset/1';
+    const chunkSize = 512;
+    const chunks = [];
+    for (let i = 0; i < payload.length; i += chunkSize) chunks.push(payload.subarray(i, i + chunkSize));
+
+    // Redirect from the release link to GitHub's file host, with progress and SHA-256 check.
+    const progress = [];
+    const redirectRequest = fakeRequest((url) => {
+      if (url === installerUrl) return fakeResponse(302, { location: assetUrl }, []);
+      if (url === assetUrl) return fakeResponse(200, { 'content-length': String(payload.length) }, chunks);
+      return fakeResponse(404, {}, []);
+    });
+    const okDownload = await downloadInstaller(installerUrl, dest, {
+      expectedSha256: payloadSha,
+      expectedSize: payload.length,
+      onProgress: (p) => progress.push(p.percent),
+      request: redirectRequest,
+    });
+    assert.strictEqual(okDownload.bytes, payload.length);
+    assert.deepStrictEqual(redirectRequest.calls, [installerUrl, assetUrl]);
+    assert.strictEqual(await sha256File(dest), payloadSha);
+    assert.ok(progress.length >= 2 && progress[progress.length - 1] === 100);
+    assert.strictEqual(fs.existsSync(dest + '.partial'), false);
+
+    // Wrong SHA-256 is rejected and no installer is left behind.
+    const badShaDest = path.join(tmp, 'bad-sha.exe');
+    const shaRequest = fakeRequest(() => fakeResponse(200, { 'content-length': String(payload.length) }, chunks));
+    await assert.rejects(() => downloadInstaller(installerUrl, badShaDest, {
+      expectedSha256: '0'.repeat(64),
+      request: shaRequest,
+    }), /security check/);
+    assert.strictEqual(fs.existsSync(badShaDest), false);
+    assert.strictEqual(fs.existsSync(badShaDest + '.partial'), false);
+
+    // Wrong size and oversize files are rejected.
+    const sizeRequest = fakeRequest(() => fakeResponse(200, { 'content-length': String(payload.length) }, chunks));
+    await assert.rejects(() => downloadInstaller(installerUrl, path.join(tmp, 'bad-size.exe'), {
+      expectedSize: payload.length + 1,
+      request: sizeRequest,
+    }), /size is not correct/);
+    const bigRequest = fakeRequest(() => fakeResponse(200, {}, chunks));
+    await assert.rejects(() => downloadInstaller(installerUrl, path.join(tmp, 'too-big.exe'), {
+      maxBytes: 100,
+      request: bigRequest,
+    }), /too large/);
+
+    // Untrusted links and redirects never start a request.
+    const untrustedRequest = fakeRequest(() => fakeResponse(200, {}, chunks));
+    await assert.rejects(() => downloadInstaller('https://evil.example/FreeFlow-Setup-0.6.1.exe', path.join(tmp, 'evil.exe'), {
+      request: untrustedRequest,
+    }), /not trusted/);
+    assert.strictEqual(untrustedRequest.calls.length, 0);
+    const badRedirectRequest = fakeRequest((url) => {
+      if (url === installerUrl) return fakeResponse(302, { location: 'https://evil.example/payload.exe' }, []);
+      return fakeResponse(200, {}, chunks);
+    });
+    await assert.rejects(() => downloadInstaller(installerUrl, path.join(tmp, 'bad-redirect.exe'), {
+      request: badRedirectRequest,
+    }), /not trusted/);
+    assert.deepStrictEqual(badRedirectRequest.calls, [installerUrl]);
+
+    // HTTP errors are reported.
+    const notFoundRequest = fakeRequest(() => fakeResponse(404, {}, []));
+    await assert.rejects(() => downloadInstaller(installerUrl, path.join(tmp, 'missing.exe'), {
+      request: notFoundRequest,
+    }), /HTTP 404/);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+
+  console.log('PASS updater: version ordering, stable/beta selection, normalization, installer asset, download + SHA-256, fetch shape');
 })().catch((err) => {
   console.error('FAIL updater:', err && err.message ? err.message : err);
   process.exit(1);

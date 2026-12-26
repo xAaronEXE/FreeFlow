@@ -6,8 +6,9 @@ const {
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
+const { spawn } = require('node:child_process');
 const { BackendClient } = require('./backend');
-const { fetchLatestRelease, normalizeRelease, updateStateName } = require('./updater');
+const { fetchLatestRelease, normalizeRelease, updateStateName, downloadInstaller } = require('./updater');
 
 const APP_ROOT = path.join(__dirname, '..');
 const PROJECT_ROOT = path.join(APP_ROOT, '..');
@@ -19,6 +20,29 @@ const ICON = path.join(ASSETS, 'icon.png');
 const SMOKE = process.argv.includes('--smoke');
 const SMOKE_DIR = process.env.FREEFLOW_SMOKE_DIR || '';
 const START_HIDDEN = process.argv.includes('--hidden');
+
+// A smoke/test run must never show a window, dialog or popup on the user's
+// screen. Crashes are written to the smoke result instead of an error dialog.
+function smokeCrash(error) {
+  const message = (error && error.stack) || String(error);
+  try {
+    if (SMOKE_DIR) {
+      fs.mkdirSync(SMOKE_DIR, { recursive: true });
+      fs.writeFileSync(path.join(SMOKE_DIR, 'smoke-result.json'), JSON.stringify({ ok: false, error: 'main process crash: ' + message, errors: [] }, null, 2), 'utf8');
+    }
+  } catch (_) {}
+  try {
+    const dir = process.env.FREEFLOW_HOME || os.tmpdir();
+    fs.mkdirSync(dir, { recursive: true });
+    fs.appendFileSync(path.join(dir, 'smoke-crash.log'), `${new Date().toISOString()} ${message}\n`);
+  } catch (_) {}
+  console.error('SMOKE_CRASH ' + message);
+  app.exit(1);
+}
+if (SMOKE) {
+  process.on('uncaughtException', smokeCrash);
+  process.on('unhandledRejection', smokeCrash);
+}
 
 // A stable AppUserModelID lets Windows show FreeFlow's tray notices under the app name.
 if (process.platform === 'win32') app.setAppUserModelId('com.freeflow.dictation');
@@ -74,7 +98,11 @@ const state = {
   history: [],
   insights: null,
   paused: false,
-  updateInfo: { status: 'idle', latest: '', url: '', available: false, message: '', channel: 'stable' },
+  updateInfo: {
+    status: 'idle', latest: '', url: '', available: false, message: '', channel: 'stable',
+    downloading: false, installing: false, progress: 0,
+    installer_url: '', installer_name: '', installer_size: 0, installer_sha256: '',
+  },
   barClusterLeft: null,
   devices: [],
   devicesLoaded: false,
@@ -141,6 +169,7 @@ function overlayPayload() {
       status: state.updateInfo.status,
       available: Boolean(state.updateInfo.available),
       latest: state.updateInfo.latest,
+      progress: Number(state.updateInfo.progress) || 0,
     },
   };
 }
@@ -166,6 +195,10 @@ function updatePopupPayload() {
     available: Boolean(state.updateInfo.available),
     url: state.updateInfo.url,
     current: state.appInfo.version || app.getVersion(),
+    downloading: Boolean(state.updateInfo.downloading),
+    installing: Boolean(state.updateInfo.installing),
+    progress: Number(state.updateInfo.progress) || 0,
+    message: state.updateInfo.message || '',
   };
 }
 
@@ -203,7 +236,16 @@ function showUpdatePopup(info, options = {}) {
   updateWin.webContents.send('update:show', { ...updatePopupPayload(), ...info });
   updateWin.showInactive();
   updateNotifiedVersion = String(info.latest || '');
-  if (updatePopupTimer) clearTimeout(updatePopupTimer);
+  armUpdatePopupTimer();
+}
+
+function armUpdatePopupTimer() {
+  if (updatePopupTimer) {
+    clearTimeout(updatePopupTimer);
+    updatePopupTimer = null;
+  }
+  // Keep the card open while an update downloads or installs.
+  if (state.updateInfo.downloading || state.updateInfo.installing) return;
   updatePopupTimer = setTimeout(() => {
     updatePopupTimer = null;
     dismissUpdatePopup();
@@ -345,14 +387,14 @@ function attachConsoleLogging(win, label) {
 
 function hardenNavigation(win) {
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:\/\//i.test(url)) shell.openExternal(url);
+    if (!SMOKE && /^https?:\/\//i.test(url)) shell.openExternal(url);
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', (event, url) => {
     // Only the page that was originally loaded may stay in this window.
     if (url === win.webContents.getURL()) return;
     event.preventDefault();
-    if (/^https?:\/\//i.test(url)) shell.openExternal(url);
+    if (!SMOKE && /^https?:\/\//i.test(url)) shell.openExternal(url);
   });
 }
 
@@ -556,13 +598,110 @@ function createUpdateWindow() {
   });
 }
 
-async function handleUpdateAction() {
-  if (state.updateInfo.available && state.updateInfo.url) {
+let updateInstallActive = false;
+
+function updateInstallAllowed() {
+  // Only an installed copy of the Windows app can replace itself. Portable
+  // builds and development runs open the release page instead.
+  return app.isPackaged && !process.env.PORTABLE_EXECUTABLE_FILE;
+}
+
+function launchUpdateInstaller(installerPath) {
+  // The app must exit before the installer can replace its files. A hidden
+  // PowerShell helper waits for this process to close, runs the silent NSIS
+  // installer, opens FreeFlow again and deletes the downloaded installer.
+  const quote = (value) => String(value).replace(/'/g, "''");
+  const script = [
+    "$ErrorActionPreference = 'SilentlyContinue'",
+    'Start-Sleep -Seconds 2',
+    `Start-Process -FilePath '${quote(installerPath)}' -ArgumentList '/S' -Wait`,
+    `Start-Process -FilePath '${quote(process.execPath)}'`,
+    `Remove-Item -LiteralPath '${quote(installerPath)}' -Force`,
+  ].join('; ');
+  const encoded = Buffer.from(script, 'utf16le').toString('base64');
+  const systemRoot = process.env.SystemRoot || process.env.windir || 'C:\\Windows';
+  const bundled = path.join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  const exe = fs.existsSync(bundled) ? bundled : 'powershell.exe';
+  const child = spawn(exe, [
+    '-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded,
+  ], { stdio: 'ignore', windowsHide: true });
+  child.unref();
+}
+
+async function installUpdate(trigger = 'hub') {
+  const info = state.updateInfo || {};
+  if (SMOKE) return { ok: true, smoke: true };
+  if (updateInstallActive) return { ok: true, started: true, installing: Boolean(info.installing) };
+  if (!info.available) return { ok: false, error: 'No update is available.' };
+  if (!updateInstallAllowed() || !info.installer_url || !info.installer_name) {
+    // Development copies, portable builds and releases without an installer use the release page.
     try {
-      await openReleaseUrl(state.updateInfo.url);
+      if (!info.url) return { ok: false, error: 'No update is available.' };
+      await openReleaseUrl(info.url);
+      return { ok: true, opened: true };
     } catch (err) {
-      log('open release error: ' + err.message);
+      return { ok: false, error: (err && err.message) || 'Could not open the release page.' };
     }
+  }
+  updateInstallActive = true;
+  state.updateInfo = {
+    ...info,
+    status: 'ok',
+    downloading: true,
+    installing: false,
+    progress: 0,
+    message: '',
+  };
+  broadcastState();
+  updateTray();
+  if (trigger !== 'hub') showUpdatePopup(state.updateInfo, { smoke: SMOKE });
+  const installerPath = path.join(app.getPath('temp'), info.installer_name);
+  try {
+    const result = await downloadInstaller(info.installer_url, installerPath, {
+      expectedSha256: info.installer_sha256,
+      expectedSize: Number(info.installer_size) || 0,
+      onProgress: (p) => {
+        const percent = Math.max(0, Math.min(100, Math.floor(p.percent || 0)));
+        if (percent === state.updateInfo.progress) return;
+        state.updateInfo = { ...state.updateInfo, progress: percent };
+        broadcastState();
+      },
+    });
+    log(`update ${info.latest} downloaded: ${result.bytes} bytes`);
+    state.updateInfo = {
+      ...state.updateInfo,
+      downloading: false,
+      installing: true,
+      progress: 100,
+      message: 'Restarting FreeFlow to finish the update…',
+    };
+    broadcastState();
+    updateTray();
+    launchUpdateInstaller(installerPath);
+    await sleep(400);
+    quitApp();
+    return { ok: true, installing: true };
+  } catch (err) {
+    updateInstallActive = false;
+    const message = (err && err.message) || 'Could not download the update.';
+    log('update install error: ' + message);
+    state.updateInfo = {
+      ...state.updateInfo,
+      downloading: false,
+      installing: false,
+      progress: 0,
+      message: 'Update failed: ' + message,
+    };
+    broadcastState();
+    updateTray();
+    if (trigger !== 'hub') showUpdatePopup(state.updateInfo, { smoke: SMOKE });
+    return { ok: false, error: message };
+  }
+}
+
+async function handleUpdateAction() {
+  if (state.updateInfo.available) {
+    await installUpdate('tray');
     return;
   }
   checkForUpdates(true).catch(() => {});
@@ -705,10 +844,14 @@ function updateTray() {
     }] : []),
     { type: 'separator' },
     {
-      label: state.updateInfo.available
-        ? `Update available (${state.updateInfo.latest || 'new'})`
-        : (state.updateInfo.status === 'checking' ? 'Checking for updates…' : 'Check for updates'),
-      enabled: state.updateInfo.status !== 'checking',
+      label: state.updateInfo.installing
+        ? 'Restarting to update…'
+        : (state.updateInfo.downloading
+          ? `Downloading update (${Number(state.updateInfo.progress) || 0}%)…`
+          : (state.updateInfo.available
+            ? `Update available (${state.updateInfo.latest || 'new'})`
+            : (state.updateInfo.status === 'checking' ? 'Checking for updates…' : 'Check for updates'))),
+      enabled: state.updateInfo.status !== 'checking' && !state.updateInfo.downloading && !state.updateInfo.installing,
       click: () => { handleUpdateAction(); },
     },
     { label: 'Quit FreeFlow', click: () => quitApp() },
@@ -1140,6 +1283,7 @@ function isAllowedReleaseUrl(url) {
 
 async function openReleaseUrl(url) {
   if (!isAllowedReleaseUrl(url)) throw new Error('That link is not allowed.');
+  if (SMOKE) throw new Error('Links are not opened in smoke mode.');
   await shell.openExternal(url);
 }
 
@@ -1223,6 +1367,7 @@ function clearUpdateRetry() {
 
 async function checkForUpdates(manual = false) {
   if (SMOKE) return state.updateInfo;
+  if (updateInstallActive) return state.updateInfo;
   const channel = updateChannel();
   clearUpdateRetry();
   if (manual) {
@@ -1571,6 +1716,7 @@ function registerIpc() {
   ipcMain.handle('updates:check', async (event) => {
     if (!isHubSender(event)) return NOT_ALLOWED;
     if (SMOKE) return { ok: true, update: state.updateInfo };
+    if (updateInstallActive) return { ok: true, update: state.updateInfo };
     const info = await checkForUpdates(true);
     return { ok: true, update: info };
   });
@@ -1594,17 +1740,12 @@ function registerIpc() {
     if (updateWin && !updateWin.isDestroyed()) updateWin.webContents.send('update:show', updatePopupPayload());
   });
 
-  ipcMain.handle('update:open', async (event) => {
-    if (!isUpdateSender(event)) return NOT_ALLOWED;
-    const url = state.updateInfo.url;
-    if (!url) return { ok: false, error: 'No update is available.' };
-    try {
-      await openReleaseUrl(url);
-      dismissUpdatePopup();
-      return { ok: true };
-    } catch (err) {
-      return { ok: false, error: err.message || 'Could not open the release page.' };
-    }
+  ipcMain.handle('update:install', async (event) => {
+    const fromUpdate = isUpdateSender(event);
+    if (!fromUpdate && !isHubSender(event)) return NOT_ALLOWED;
+    const res = await installUpdate(fromUpdate ? 'popup' : 'hub');
+    if (res && res.ok && res.opened && fromUpdate) dismissUpdatePopup();
+    return res;
   });
 
   ipcMain.handle('update:dismiss', (event) => {
@@ -1615,8 +1756,8 @@ function registerIpc() {
 
   ipcMain.on('bar:update', (event) => {
     if (!barWin || barWin.isDestroyed() || event.sender !== barWin.webContents) return;
-    if (state.updateInfo.available && state.updateInfo.url) {
-      openReleaseUrl(state.updateInfo.url).catch((err) => log('open release error: ' + err.message));
+    if (state.updateInfo.available) {
+      installUpdate('bar').catch((err) => log('update install error: ' + err.message));
     } else {
       showHub();
     }
@@ -1788,10 +1929,10 @@ async function runSmoke() {
       || roleChecks.caption.barCluster !== 'undefined'
       || roleChecks.caption.openHub !== 'undefined' || roleChecks.caption.config !== 'undefined'
       || roleChecks.caption.loginGet !== 'undefined' || roleChecks.caption.loginSet !== 'undefined') throw new Error('caption preload exposes extra privileges');
-    const hubOnlyNames = ['reinsert', 'testMic', 'listDisplays', 'exportData', 'backupData', 'restoreData', 'checkUpdates', 'openExternal', 'speedTestInfo', 'speedTestScore', 'speedTestSave', 'speedTestPhase'];
-    const hubExtras = await js(`(() => { const names = ${JSON.stringify(['reinsert', 'testMic', 'listDisplays', 'exportData', 'backupData', 'restoreData', 'checkUpdates', 'openExternal', 'speedTestInfo', 'speedTestScore', 'speedTestSave', 'speedTestPhase'])}; return Object.fromEntries(names.map((n) => [n, typeof window.freeflow[n]])); })()`);
-    const barExtras = await barWin.webContents.executeJavaScript(`(() => { const names = ${JSON.stringify(['reinsert', 'testMic', 'listDisplays', 'exportData', 'backupData', 'restoreData', 'checkUpdates', 'openExternal', 'speedTestInfo', 'speedTestScore', 'speedTestSave', 'speedTestPhase'])}; return Object.fromEntries(names.map((n) => [n, typeof window.freeflow[n]])); })()`);
-    const captionExtras = await captionWin.webContents.executeJavaScript(`(() => { const names = ${JSON.stringify(['reinsert', 'testMic', 'listDisplays', 'exportData', 'backupData', 'restoreData', 'checkUpdates', 'openExternal', 'speedTestInfo', 'speedTestScore', 'speedTestSave', 'speedTestPhase'])}; return Object.fromEntries(names.map((n) => [n, typeof window.freeflow[n]])); })()`);
+    const hubOnlyNames = ['reinsert', 'testMic', 'listDisplays', 'exportData', 'backupData', 'restoreData', 'checkUpdates', 'openExternal', 'installUpdate', 'speedTestInfo', 'speedTestScore', 'speedTestSave', 'speedTestPhase'];
+    const hubExtras = await js(`(() => { const names = ${JSON.stringify(['reinsert', 'testMic', 'listDisplays', 'exportData', 'backupData', 'restoreData', 'checkUpdates', 'openExternal', 'installUpdate', 'speedTestInfo', 'speedTestScore', 'speedTestSave', 'speedTestPhase'])}; return Object.fromEntries(names.map((n) => [n, typeof window.freeflow[n]])); })()`);
+    const barExtras = await barWin.webContents.executeJavaScript(`(() => { const names = ${JSON.stringify(['reinsert', 'testMic', 'listDisplays', 'exportData', 'backupData', 'restoreData', 'checkUpdates', 'openExternal', 'installUpdate', 'speedTestInfo', 'speedTestScore', 'speedTestSave', 'speedTestPhase'])}; return Object.fromEntries(names.map((n) => [n, typeof window.freeflow[n]])); })()`);
+    const captionExtras = await captionWin.webContents.executeJavaScript(`(() => { const names = ${JSON.stringify(['reinsert', 'testMic', 'listDisplays', 'exportData', 'backupData', 'restoreData', 'checkUpdates', 'openExternal', 'installUpdate', 'speedTestInfo', 'speedTestScore', 'speedTestSave', 'speedTestPhase'])}; return Object.fromEntries(names.map((n) => [n, typeof window.freeflow[n]])); })()`);
     if (!hubOnlyNames.every((n) => hubExtras[n] === 'function')) throw new Error('hub preload is missing v0.5 APIs: ' + JSON.stringify(hubExtras));
     if (!hubOnlyNames.every((n) => barExtras[n] === 'undefined')) throw new Error('bar preload exposes hub-only v0.5 APIs');
     if (!hubOnlyNames.every((n) => captionExtras[n] === 'undefined')) throw new Error('caption preload exposes hub-only v0.5 APIs');
@@ -1799,13 +1940,17 @@ async function runSmoke() {
     if (!(micProbe && micProbe.ok && micProbe.simulated)) throw new Error('mic test IPC failed in smoke: ' + JSON.stringify(micProbe));
     const updateRoleCheck = await updateWin.webContents.executeJavaScript(`({
       onUpdate: typeof window.freeflow.onUpdate, updateReady: typeof window.freeflow.updateReady,
-      openUpdate: typeof window.freeflow.openUpdate, dismissUpdate: typeof window.freeflow.dismissUpdate,
+      installUpdate: typeof window.freeflow.installUpdate, dismissUpdate: typeof window.freeflow.dismissUpdate,
       config: typeof window.freeflow.config, openExternal: typeof window.freeflow.openExternal,
       updateClick: typeof window.freeflow.updateClick
     })`);
     if (updateRoleCheck.onUpdate !== 'function' || updateRoleCheck.updateReady !== 'function'
-      || updateRoleCheck.openUpdate !== 'function' || updateRoleCheck.dismissUpdate !== 'function') {
+      || updateRoleCheck.installUpdate !== 'function' || updateRoleCheck.dismissUpdate !== 'function') {
       throw new Error('update window preload API missing: ' + JSON.stringify(updateRoleCheck));
+    }
+    const hubInstallProbe = await js(`window.freeflow.installUpdate()`);
+    if (!(hubInstallProbe && hubInstallProbe.ok && hubInstallProbe.smoke)) {
+      throw new Error('hub update install IPC failed in smoke: ' + JSON.stringify(hubInstallProbe));
     }
     if (updateRoleCheck.config !== 'undefined' || updateRoleCheck.openExternal !== 'undefined' || updateRoleCheck.updateClick !== 'undefined') {
       throw new Error('update window preload exposes extra privileges: ' + JSON.stringify(updateRoleCheck));
@@ -1948,6 +2093,60 @@ async function runSmoke() {
         if (Number(insightsSnap.pace.typing_wpm) !== 47 || insightsSnap.pace.typing_wpm_source !== 'test') {
           throw new Error('insights pace should carry the tested typing baseline: ' + JSON.stringify(insightsSnap.pace));
         }
+        // Vocabulary card: three words to learn, word upgrades and filler swaps.
+        const vocabUi = await js(`({
+          card: Boolean(document.querySelector('#vocabCard')),
+          words: document.querySelectorAll('#vocabWords .vocab-word').length,
+          buttons: document.querySelectorAll('#vocabWords .vocab-add').length,
+          firstWord: document.querySelector('#vocabWords .vocab-word-name')?.textContent || '',
+          firstMeaning: document.querySelector('#vocabWords .vocab-meaning')?.textContent || '',
+          firstExample: document.querySelector('#vocabWords .vocab-example')?.textContent || '',
+          upgrades: [...document.querySelectorAll('#vocabUpgrades li')].filter((li) => !li.classList.contains('muted')).length,
+          fillers: [...document.querySelectorAll('#vocabFillers li')].filter((li) => !li.classList.contains('muted')).length
+        })`);
+        if (!vocabUi.card || vocabUi.words !== 3 || vocabUi.buttons !== 3) {
+          throw new Error('Insights vocabulary card is missing words: ' + JSON.stringify(vocabUi));
+        }
+        if (!vocabUi.firstWord || !vocabUi.firstMeaning || !vocabUi.firstExample) {
+          throw new Error('vocabulary word is missing its meaning or example: ' + JSON.stringify(vocabUi));
+        }
+        if (vocabUi.upgrades < 1 || vocabUi.fillers < 1) {
+          throw new Error('vocabulary upgrades or filler tips are missing: ' + JSON.stringify(vocabUi));
+        }
+        await js(`document.querySelector('#vocabCard').scrollIntoView({ block: 'start' })`);
+        await sleep(250);
+        await shot(hubWin, 'hub-insights-vocab.png');
+        await js(`document.querySelector('#content').scrollTop = 0`);
+        await sleep(150);
+        await js(`document.querySelector('#vocabWords .vocab-add')?.click()`);
+        const vocabDeadline = Date.now() + 8000;
+        let vocabSaved = false;
+        while (Date.now() < vocabDeadline) {
+          await sleep(150);
+          const dict = (state.config && state.config.dictionary) || {};
+          if (Object.keys(dict).some((key) => key.toLowerCase() === vocabUi.firstWord.toLowerCase())) {
+            vocabSaved = true;
+            break;
+          }
+        }
+        if (!vocabSaved) throw new Error('vocabulary add button did not save the word: ' + JSON.stringify(vocabUi));
+        const vocabDeadline2 = Date.now() + 5000;
+        let vocabAfter = null;
+        while (Date.now() < vocabDeadline2) {
+          await sleep(150);
+          vocabAfter = await js(`({
+            wordCount: document.querySelectorAll('#vocabWords .vocab-word').length,
+            stillListed: [...document.querySelectorAll('#vocabWords .vocab-word-name')].some((n) => n.textContent.toLowerCase() === ${JSON.stringify(vocabUi.firstWord.toLowerCase())})
+          })`);
+          if (!vocabAfter.stillListed) break;
+        }
+        if (!vocabAfter || vocabAfter.wordCount !== 3 || vocabAfter.stillListed) {
+          throw new Error('vocabulary word was not marked as learned: ' + JSON.stringify(vocabAfter));
+        }
+        vocabUi.added = vocabUi.firstWord;
+        insightsUi.vocabulary = vocabUi;
+        // Let the "Added" toast fade before the Insights view screenshots.
+        await sleep(3000);
       }
       if (view === 'dictionary') {
         dictUi = await js(`({
@@ -2065,6 +2264,7 @@ async function runSmoke() {
     const popupState = await updateWin.webContents.executeJavaScript(`({
       title: document.querySelector('#updateTitle')?.textContent || '',
       text: document.querySelector('#updateText')?.textContent || '',
+      getText: document.querySelector('#updateGet')?.textContent || '',
       getHidden: document.querySelector('#updateGet')?.hidden || false
     })`);
     const barUpdateAvailable = await barWin.webContents.executeJavaScript(`document.querySelector('#updateBtn')?.dataset.state || ''`);
@@ -2079,18 +2279,72 @@ async function runSmoke() {
     }
     if (!/v9\.9\.9/.test(updateUi.status)) throw new Error('update status text did not show: ' + JSON.stringify(updateUi));
     if (!updateUi.popupVisible) throw new Error('update popup window did not show');
-    if (!/Update v9\.9\.9 available/.test(updateUi.popup.title) || updateUi.popup.getHidden) {
+    if (!/Update v9\.9\.9 available/.test(updateUi.popup.title) || updateUi.popup.getHidden || updateUi.popup.getText !== 'Update now') {
       throw new Error('update popup content is wrong: ' + JSON.stringify(updateUi.popup));
     }
     if (updateUi.barState !== 'available') throw new Error('bar update light should be yellow/available, got ' + updateUi.barState);
     await shot(hubWin, 'hub-settings-update.png');
     await shot(updateWin, 'update-popup.png');
+
+    // Update download and install states: progress in Hub, bar and popup.
+    state.updateInfo = { ...state.updateInfo, downloading: true, installing: false, progress: 42, message: '' };
+    broadcastState();
+    showUpdatePopup(state.updateInfo, { smoke: true });
+    await sleep(400);
+    const downloadingState = await js(`({
+      buttonState: document.querySelector('#updateButton')?.dataset.state || '',
+      buttonText: document.querySelector('#updateButtonText')?.textContent || '',
+      status: document.querySelector('#updateStatus')?.textContent || ''
+    })`);
+    const popupDownloading = await updateWin.webContents.executeJavaScript(`({
+      title: document.querySelector('#updateTitle')?.textContent || '',
+      text: document.querySelector('#updateText')?.textContent || '',
+      getHidden: document.querySelector('#updateGet')?.hidden || false
+    })`);
+    const barUpdateDownloading = await barWin.webContents.executeJavaScript(`document.querySelector('#updateBtn')?.dataset.state || ''`);
+    updateUi.downloading = { ...downloadingState, popup: popupDownloading, barState: barUpdateDownloading };
+    if (downloadingState.buttonState !== 'downloading' || !/42%/.test(downloadingState.buttonText)) {
+      throw new Error('update button did not show download progress: ' + JSON.stringify(downloadingState));
+    }
+    if (!/Downloading the update/.test(downloadingState.status) || !/42%/.test(downloadingState.status)) {
+      throw new Error('update status did not show download progress: ' + JSON.stringify(downloadingState));
+    }
+    if (!/Updating FreeFlow/.test(popupDownloading.title) || !/42%/.test(popupDownloading.text) || !popupDownloading.getHidden) {
+      throw new Error('update popup did not show download progress: ' + JSON.stringify(popupDownloading));
+    }
+    if (barUpdateDownloading !== 'downloading') throw new Error('bar update light should be yellow/downloading, got ' + barUpdateDownloading);
+
+    state.updateInfo = { ...state.updateInfo, downloading: false, installing: true, progress: 100, message: 'Restarting FreeFlow to finish the update…' };
+    broadcastState();
+    await sleep(400);
+    const installingState = await js(`({
+      buttonState: document.querySelector('#updateButton')?.dataset.state || '',
+      buttonText: document.querySelector('#updateButtonText')?.textContent || '',
+      status: document.querySelector('#updateStatus')?.textContent || ''
+    })`);
+    const popupInstalling = await updateWin.webContents.executeJavaScript(`({
+      title: document.querySelector('#updateTitle')?.textContent || '',
+      getHidden: document.querySelector('#updateGet')?.hidden || false
+    })`);
+    const barUpdateInstalling = await barWin.webContents.executeJavaScript(`document.querySelector('#updateBtn')?.dataset.state || ''`);
+    updateUi.installing = { ...installingState, popup: popupInstalling, barState: barUpdateInstalling };
+    if (installingState.buttonState !== 'installing' || installingState.buttonText !== 'Restarting…') {
+      throw new Error('update button did not show the installing state: ' + JSON.stringify(installingState));
+    }
+    if (!/closing to install/.test(installingState.status)) {
+      throw new Error('update status did not show the installing state: ' + JSON.stringify(installingState));
+    }
+    if (!/Restarting to update/.test(popupInstalling.title) || !popupInstalling.getHidden) {
+      throw new Error('update popup did not show the installing state: ' + JSON.stringify(popupInstalling));
+    }
+    if (barUpdateInstalling !== 'installing') throw new Error('bar update light should be installing, got ' + barUpdateInstalling);
+
     await updateWin.webContents.executeJavaScript(`document.querySelector('#updateDismiss').click()`);
     await sleep(350);
     if (updateWin.isVisible()) throw new Error('update popup did not hide after Dismiss');
 
     // Up-to-date state: green light and clear text in Hub and bar.
-    state.updateInfo = { status: 'ok', latest: 'v0.6.0', url: 'https://github.com/xAaronEXE/FreeFlow/releases/tag/v0.6.0', available: false, message: '', channel: 'stable' };
+    state.updateInfo = { status: 'ok', latest: 'v0.6.1', url: 'https://github.com/xAaronEXE/FreeFlow/releases/tag/v0.6.1', available: false, message: '', channel: 'stable' };
     broadcastState();
     await sleep(350);
     const currentState = await js(`({
@@ -2735,9 +2989,13 @@ async function runSmoke() {
 // App lifecycle
 // ---------------------------------------------------------------------------
 
-const gotLock = app.requestSingleInstanceLock();
+// Smoke runs never take the single-instance lock, so they can run while the
+// installed app is open and never touch its window or tray.
+const gotLock = SMOKE ? true : app.requestSingleInstanceLock();
 if (!gotLock) {
-  app.quit();
+  // Leave at once when another copy owns this data folder. app.quit() can
+  // hang before the app is ready.
+  app.exit(0);
 } else {
   app.on('second-instance', () => {
     showHub();

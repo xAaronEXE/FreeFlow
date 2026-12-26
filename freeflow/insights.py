@@ -56,6 +56,120 @@ POLITE_PHRASES = (
     "please", "thank you", "thanks", "appreciate", "sorry", "cheers", "kindly",
 )
 
+# Words to learn: a small hand-written list with a short meaning and an example
+# sentence. Insights picks a few each day based on the date, so no network or
+# AI model is needed.
+VOCABULARY_WORDS = (
+    {"word": "concise", "meaning": "short and clear, with no extra words",
+     "example": "Keep the update concise so the team reads it fast."},
+    {"word": "clarify", "meaning": "to make something easier to understand",
+     "example": "Can you clarify which date we agreed on?"},
+    {"word": "prioritize", "meaning": "to put the most important thing first",
+     "example": "Let us prioritize the fixes that block the release."},
+    {"word": "feasible", "meaning": "possible to do",
+     "example": "That plan is feasible if we start on Monday."},
+    {"word": "reliable", "meaning": "works well every time",
+     "example": "We need a reliable backup before the launch."},
+    {"word": "efficient", "meaning": "does the job with little waste",
+     "example": "This is a more efficient way to sort the files."},
+    {"word": "accurate", "meaning": "correct and exact",
+     "example": "Please keep the numbers accurate in the report."},
+    {"word": "tentative", "meaning": "not final yet",
+     "example": "We set a tentative date for Thursday."},
+    {"word": "relevant", "meaning": "connected to the topic",
+     "example": "Add only the relevant details to the summary."},
+    {"word": "sufficient", "meaning": "enough for what is needed",
+     "example": "Two hours of testing should be sufficient."},
+    {"word": "consider", "meaning": "to think about carefully",
+     "example": "Please consider the other option before you decide."},
+    {"word": "suggest", "meaning": "to offer an idea",
+     "example": "I suggest we test the installer first."},
+    {"word": "confirm", "meaning": "to say that something is true or fixed",
+     "example": "Please confirm the meeting time by noon."},
+    {"word": "resolve", "meaning": "to fix a problem or finish a question",
+     "example": "We will resolve the login issue today."},
+    {"word": "improve", "meaning": "to make better",
+     "example": "These small changes will improve the guide."},
+    {"word": "maintain", "meaning": "to keep something in good shape",
+     "example": "It is easier to maintain code with clear names."},
+    {"word": "outcome", "meaning": "the result of something",
+     "example": "The outcome of the test was positive."},
+    {"word": "approach", "meaning": "a way to do something",
+     "example": "Your approach to the problem is simple and clear."},
+    {"word": "context", "meaning": "the details around a subject",
+     "example": "Give a little context before you share the numbers."},
+    {"word": "perspective", "meaning": "a way of looking at something",
+     "example": "Thanks for sharing your perspective on the plan."},
+    {"word": "summary", "meaning": "a short version of the main points",
+     "example": "Send a short summary at the end of the call."},
+    {"word": "deadline", "meaning": "the latest time to finish something",
+     "example": "The deadline for comments is Friday."},
+    {"word": "estimate", "meaning": "a careful guess of time or cost",
+     "example": "Can you estimate how long the fix will take?"},
+    {"word": "verify", "meaning": "to check that something is correct",
+     "example": "Please verify the address before we send it."},
+    {"word": "adapt", "meaning": "to change to fit a new situation",
+     "example": "We can adapt the plan if the schedule moves."},
+    {"word": "brief", "meaning": "short in time or words",
+     "example": "Keep the message brief and friendly."},
+    {"word": "allocate", "meaning": "to set aside for a purpose",
+     "example": "We should allocate more time for testing."},
+    {"word": "streamline", "meaning": "to make a process simpler and faster",
+     "example": "The new template will streamline our updates."},
+    {"word": "consistent", "meaning": "the same in style or behavior",
+     "example": "Keep the format consistent across all slides."},
+    {"word": "flexible", "meaning": "able to change when needed",
+     "example": "Our schedule is flexible on Wednesday."},
+    {"word": "milestone", "meaning": "an important step in a project",
+     "example": "Finishing the draft is a big milestone."},
+    {"word": "feedback", "meaning": "comments that help someone improve",
+     "example": "I would love your feedback on the new layout."},
+)
+
+# Stronger options for common words (from the profile's top words).
+WORD_UPGRADES = {
+    "good": ("effective", "strong"),
+    "great": ("excellent", "remarkable"),
+    "bad": ("weak", "unclear"),
+    "big": ("large", "major"),
+    "small": ("minor", "brief"),
+    "stuff": ("details", "material"),
+    "make": ("build", "create"),
+    "made": ("built", "created"),
+    "help": ("assist", "support"),
+    "show": ("demonstrate", "present"),
+    "start": ("begin",),
+    "end": ("finish",),
+    "send": ("share", "deliver"),
+    "fix": ("resolve", "repair"),
+    "check": ("verify", "review"),
+    "fast": ("quick", "rapid"),
+    "easy": ("simple", "straightforward"),
+    "hard": ("difficult", "challenging"),
+    "new": ("fresh", "recent"),
+    "old": ("earlier", "outdated"),
+    "problem": ("issue", "challenge"),
+    "idea": ("concept", "proposal"),
+    "plan": ("approach", "schedule"),
+}
+
+# A short tip for each filler word or phrase from the talk profile.
+FILLER_TIPS = {
+    "basically": "Go straight to the point.",
+    "actually": "Say the point directly, or drop the word.",
+    "literally": "Use it only for the exact meaning, or drop it.",
+    "really": "Use a stronger word, or drop it.",
+    "you know": "Pause instead of filling the gap.",
+    "i mean": "Restate the point in one short sentence.",
+    "sort of": "Say 'somewhat', or be direct.",
+    "kind of": "Say 'somewhat', or be direct.",
+    "um": "Pause quietly for a second.",
+    "uh": "Pause quietly for a second.",
+    "uhm": "Pause quietly for a second.",
+    "erm": "Pause quietly for a second.",
+    "hmm": "Pause quietly for a second.",
+}
+
 FILLER_WORD_SET = {"um", "uh", "uhm", "erm", "hmm"}
 FILLER_BIGRAMS = {("you", "know"), ("i", "mean"), ("sort", "of"), ("kind", "of")}
 # Two-word phrases that are worth showing even though one word is common
@@ -694,6 +808,72 @@ def _dictionary_suggestions(ordered: list[dict[str, Any]], dictionary: dict[str,
     return rows[:8]
 
 
+def _vocabulary_section(ordered: list[dict[str, Any]], profile: dict[str, Any],
+                        dictionary: dict[str, str] | None, now_ts: float) -> dict[str, Any]:
+    """Learn new words and upgrade common ones, using the talk profile and history."""
+    known: set[str] = set()
+    for key, value in (dictionary or {}).items():
+        known.add(str(key).strip().lower())
+        known.add(str(value).strip().lower())
+
+    used: set[str] = set()
+    for entry in ordered:
+        text = _entry_text(entry)
+        if text:
+            used.update(t.lower() for t in _alpha_words(tokens(text)))
+
+    # Words to try today: rotate the list by date and skip words you know or use.
+    total = len(VOCABULARY_WORDS)
+    day_index = int(now_ts // 86400)
+    words: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    if total:
+        start = (day_index * 3) % total
+        for step in range(total):
+            item = VOCABULARY_WORDS[(start + step) % total]
+            low = item["word"].lower()
+            if low in seen or low in known or low in used:
+                continue
+            seen.add(low)
+            words.append({"word": item["word"], "meaning": item["meaning"], "example": item["example"]})
+            if len(words) == 3:
+                break
+
+    upgrades: list[dict[str, Any]] = []
+    for item in profile.get("top_words") or []:
+        word = str(item.get("word") or "").lower()
+        count = int(item.get("count") or 0)
+        options = WORD_UPGRADES.get(word)
+        if not options or count < 2:
+            continue
+        if len(options) > 1:
+            tip = f"Instead of “{word}” ({count}×), try “{options[0]}” or “{options[1]}”."
+        else:
+            tip = f"Instead of “{word}” ({count}×), try “{options[0]}”."
+        upgrades.append({"word": word, "count": count, "alternatives": list(options), "tip": tip})
+        if len(upgrades) == 4:
+            break
+
+    filler_tips: list[dict[str, Any]] = []
+    for item in profile.get("fillers") or []:
+        word = str(item.get("word") or "").lower()
+        count = int(item.get("count") or 0)
+        tip = FILLER_TIPS.get(word)
+        if not tip:
+            continue
+        filler_tips.append({"filler": word, "count": count, "tip": tip, "line": f"“{word}” ({count}×): {tip}"})
+        if len(filler_tips) == 4:
+            break
+
+    return {
+        "words": words,
+        "upgrades": upgrades,
+        "filler_tips": filler_tips,
+        "available": total,
+        "learned": len(known),
+    }
+
+
 def build_insights(entries: Iterable[dict[str, Any]], now: float | None = None,
                    dictionary: dict[str, str] | None = None,
                    typing_wpm: int | None = None,
@@ -751,6 +931,7 @@ def build_insights(entries: Iterable[dict[str, Any]], now: float | None = None,
     profile["summary"] = _build_summary(pace, profile, dictations, total_words)
     trends = _trends_section(ordered, now_ts, activity["streak_days"], dictations > 0)
     suggestions = _dictionary_suggestions(ordered, dictionary)
+    vocabulary = _vocabulary_section(ordered, profile, dictionary, now_ts)
 
     return {
         "generated_at": int(now_ts),
@@ -769,4 +950,5 @@ def build_insights(entries: Iterable[dict[str, Any]], now: float | None = None,
         "profile": profile,
         "trends": trends,
         "dictionary_suggestions": suggestions,
+        "vocabulary": vocabulary,
     }

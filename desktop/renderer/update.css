@@ -67,6 +67,15 @@ html, body {
   cursor: pointer;
 }
 .update-get:hover { background: rgba(255, 190, 100, 0.26); color: #fff3dd; }
+.update-get:disabled { opacity: 0.55; cursor: default; }
+.update-card[data-state="downloading"],
+.update-card[data-state="installing"] { border-color: rgba(107, 155, 255, 0.5); }
+.update-card[data-state="error"] { border-color: rgba(255, 120, 130, 0.5); }
+.update-card[data-state="downloading"] .update-mark::after,
+.update-card[data-state="installing"] .update-mark::after { animation: update-pulse 1s ease-in-out infinite; }
+.update-card[data-state="error"] .update-mark { background: rgba(255, 120, 130, 0.16); color: #ffb3ba; }
+.update-card[data-state="error"] .update-mark::after { background: #ff8f99; box-shadow: 0 0 6px rgba(255, 143, 153, 0.85); }
+@keyframes update-pulse { 50% { opacity: 0.35; } }
 .update-get:focus-visible, .update-close:focus-visible { outline: 2px solid rgba(255, 196, 102, 0.65); outline-offset: 1px; }
 .update-close {
   width: 24px;

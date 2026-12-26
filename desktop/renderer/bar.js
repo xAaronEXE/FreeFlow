@@ -112,10 +112,15 @@ updateBtn.addEventListener('click', (event) => {
 
 function applyUpdate(info) {
   const data = info || {};
-  const stateName = ['available', 'current', 'checking', 'error'].includes(data.state) ? data.state : 'idle';
+  const stateName = ['available', 'current', 'checking', 'error', 'downloading', 'installing'].includes(data.state) ? data.state : 'idle';
   let tip = 'Check for updates';
-  if (stateName === 'available') {
-    tip = data.latest ? `Update ${data.latest} available. Click to open the release page.` : 'Update available. Click to open the release page.';
+  if (stateName === 'installing') {
+    tip = 'Restarting to update…';
+  } else if (stateName === 'downloading') {
+    const pct = Math.max(0, Math.min(100, Number(data.progress) || 0));
+    tip = pct > 0 ? `Downloading update… ${pct}%` : 'Downloading update…';
+  } else if (stateName === 'available') {
+    tip = data.latest ? `Update ${data.latest} available. Click to install it.` : 'Update available. Click to install it.';
   } else if (stateName === 'current') {
     tip = 'FreeFlow is up to date';
   } else if (stateName === 'checking') {

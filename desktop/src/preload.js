@@ -84,6 +84,10 @@ if (role === 'update') {
     restoreData: () => ipcRenderer.invoke('data:restore'),
     checkUpdates: () => ipcRenderer.invoke('updates:check'),
     openExternal: (url) => ipcRenderer.invoke('open-external', String(url || '')),
+    speedTestInfo: () => ipcRenderer.invoke('speedtest:info'),
+    speedTestScore: (payload) => ipcRenderer.invoke('speedtest:score', payload || {}),
+    speedTestSave: (payload) => ipcRenderer.invoke('speedtest:save', payload || {}),
+    speedTestPhase: (phase) => ipcRenderer.invoke('speedtest:phase', String(phase || 'idle')),
     onStartAtLoginChanged: (cb) => {
       loginListeners.add(cb);
       return () => loginListeners.delete(cb);

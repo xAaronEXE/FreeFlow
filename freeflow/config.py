@@ -15,6 +15,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from .speedtest import TYPING_WPM_MAX, TYPING_WPM_MIN, normalize_speed_test
+
 
 def app_data_dir() -> Path:
     """Return the folder for config, logs and history."""
@@ -74,6 +76,28 @@ def app_rule_for(cfg: "Config", app_name: str) -> dict[str, Any]:
     """Return the per-app rule for an app name, or an empty dict."""
     rule = (getattr(cfg, "app_rules", None) or {}).get(app_key(app_name))
     return rule if isinstance(rule, dict) else {}
+
+
+# Choices for the onboarding user profile. They stay on this PC.
+PROFILE_USE_CASES = ("messages", "documents", "code", "mixed")
+PROFILE_TYPING_LEVELS = ("unsure", "slow", "average", "fast")
+
+
+def normalize_profile(value: Any) -> dict[str, Any]:
+    """Return a complete, safe user profile: name, main use, typing guess."""
+    data = value if isinstance(value, dict) else {}
+    name = " ".join(str(data.get("name") or "").split())[:40]
+    use_case = str(data.get("use_case") or "mixed").strip().lower()
+    if use_case not in PROFILE_USE_CASES:
+        use_case = "mixed"
+    level = str(data.get("typing_level") or "unsure").strip().lower()
+    if level not in PROFILE_TYPING_LEVELS:
+        level = "unsure"
+    try:
+        updated_at = max(0, int(data.get("updated_at") or 0))
+    except (TypeError, ValueError):
+        updated_at = 0
+    return {"name": name, "use_case": use_case, "typing_level": level, "updated_at": updated_at}
 
 
 @dataclass
@@ -144,6 +168,11 @@ class Config:
     onboarding_done: bool = False
     update_channel: str = "stable"           # stable | prerelease
 
+    # User profile and fair speed test (all local)
+    profile: dict[str, Any] = field(default_factory=lambda: normalize_profile(None))
+    speed_test: dict[str, Any] = field(default_factory=dict)  # last fair speed test record
+    typing_wpm: int = 0                     # measured typing speed; 0 = default 40 wpm
+
     version: int = 1
 
     def copy(self) -> "Config":
@@ -171,6 +200,9 @@ class Config:
                     if isinstance(value, dict):
                         setattr(cfg, key, {str(k): str(v) for k, v in value.items()})
                 elif key == "app_rules":
+                    if isinstance(value, dict):
+                        setattr(cfg, key, value)
+                elif key in ("profile", "speed_test"):
                     if isinstance(value, dict):
                         setattr(cfg, key, value)
                 elif isinstance(current, bool):
@@ -206,6 +238,14 @@ class Config:
         self.pause_hotkey = str(self.pause_hotkey or "").strip()
         self.display_id = str(self.display_id or "").strip()
         self.app_rules = normalize_app_rules(self.app_rules)
+        self.profile = normalize_profile(self.profile)
+        self.speed_test = normalize_speed_test(self.speed_test)
+        try:
+            self.typing_wpm = int(self.typing_wpm or 0)
+        except (TypeError, ValueError):
+            self.typing_wpm = 0
+        if not (TYPING_WPM_MIN <= self.typing_wpm <= TYPING_WPM_MAX):
+            self.typing_wpm = 0
         auto_stop = int(self.hands_free_auto_stop_ms or 0)
         self.hands_free_auto_stop_ms = 0 if auto_stop < 800 else min(15000, auto_stop)
         self.short_tap_ms = max(150, min(2000, self.short_tap_ms))

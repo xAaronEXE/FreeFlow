@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "freeflow-dictation"
-version = "0.5.0"
+version = "0.6.0"
 description = "Free, open-source, local-first dictation for Windows with an Electron UI. Hold a hotkey, speak, release: clean text lands at your cursor."
 readme = "README.md"
 requires-python = ">=3.10"

@@ -42,6 +42,7 @@ class _Session:
     last_voice_at: float = 0.0
     auto_stop_fired: bool = False
     restart_after: bool = False
+    save_history: bool = True
 
 
 class DictationEngine:
@@ -71,6 +72,10 @@ class DictationEngine:
         self._cancel_token = threading.Event()
         self._next_id = 0
         self._final_thread: threading.Thread | None = None
+        # When True, the next session is not saved to History. The fair speed
+        # test sets this for its dictation round so test text never changes
+        # real stats. It clears at the start of that session (one-shot).
+        self._suppress_history = False
 
     # -- properties -------------------------------------------------------
     @property
@@ -87,6 +92,11 @@ class DictationEngine:
         except Exception:
             log.exception("Event callback failed")
 
+    def set_suppress_history(self, suppress: bool) -> None:
+        """Skip History for the next dictation session (fair speed test round)."""
+        with self._lock:
+            self._suppress_history = bool(suppress)
+
     # -- session control --------------------------------------------------
     def start(self, hands_free: bool = False) -> bool:
         with self._lock:
@@ -94,6 +104,8 @@ class DictationEngine:
                 return False
             cfg = self._get_config().copy()
             cfg.normalize()
+            suppress_history = self._suppress_history
+            self._suppress_history = False
             self._next_id += 1
             sid = self._next_id
             self._cancel_token = threading.Event()
@@ -109,7 +121,7 @@ class DictationEngine:
                 log.exception("Context snapshot failed")
                 context = Context()
             session = _Session(id=sid, cfg=cfg, hands_free=hands_free, context=context,
-                               started_at=time.perf_counter())
+                               started_at=time.perf_counter(), save_history=not suppress_history)
             self._session = session
             self._state = SessionState.RECORDING
 
@@ -490,7 +502,7 @@ class DictationEngine:
 
     def _remember(self, session: _Session, text: str, raw: str, latency_ms: int, ok: bool,
                   duration_ms: int = 0, words: int = 0, wpm: int = 0, lang: str = "") -> None:
-        if self._history is None or not session.cfg.history_enabled:
+        if self._history is None or not session.cfg.history_enabled or not session.save_history:
             return
         try:
             self._history.add(text, raw=raw, app=session.context.app_name, latency_ms=latency_ms, ok=ok,

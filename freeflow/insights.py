@@ -14,9 +14,27 @@ from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
 from typing import Any, Iterable
 
-# Words per minute assumed for an average keyboard typist, used only for the
-# "time saved" estimate.
+# Words per minute assumed for an average keyboard typist. It is used for the
+# "time saved" estimate until the user measures their own speed in the fair
+# speed test (see speedtest.py and Config.typing_wpm).
 TYPING_WPM = 40
+TYPING_WPM_MIN = 10
+TYPING_WPM_MAX = 250
+
+
+def typing_baseline(typing_wpm: Any) -> tuple[int, str]:
+    """Return (typing wpm, source) for time-saved estimates.
+
+    A measured typing speed in the valid range wins and has source "test".
+    Zero, None or an out-of-range value falls back to the 40 wpm average.
+    """
+    try:
+        value = int(typing_wpm or 0)
+    except (TypeError, ValueError):
+        value = 0
+    if TYPING_WPM_MIN <= value <= TYPING_WPM_MAX:
+        return value, "test"
+    return TYPING_WPM, "default"
 
 # A timed session counts for pace only when it has enough words and time to be
 # meaningful. Short taps ("Yes.") would otherwise give wild numbers.
@@ -195,7 +213,9 @@ def _streaks(active_days: set[date], today: date) -> tuple[int, int]:
     return current, longest
 
 
-def _pace_section(timed: list[dict[str, Any]], dictations: int) -> dict[str, Any]:
+def _pace_section(timed: list[dict[str, Any]], dictations: int,
+                  typing_wpm: int = TYPING_WPM, typing_source: str = "default",
+                  typing_test_at: int = 0) -> dict[str, Any]:
     if timed:
         total_timed_words = sum(t["words"] for t in timed)
         total_ms = sum(t["duration_ms"] for t in timed)
@@ -203,7 +223,7 @@ def _pace_section(timed: list[dict[str, Any]], dictations: int) -> dict[str, Any
         avg_wpm = int(round(total_timed_words * 60000.0 / total_ms)) if total_ms > 0 else None
         wpms = [t["wpm"] for t in timed]
         speaking_seconds = round(total_ms / 1000.0, 1)
-        typing_seconds = total_timed_words * 60.0 / TYPING_WPM
+        typing_seconds = total_timed_words * 60.0 / typing_wpm
         spent_seconds = speaking_seconds + total_latency_ms / 1000.0
         saved_seconds = round(max(0.0, typing_seconds - spent_seconds), 1)
         last = timed[-1]
@@ -215,7 +235,9 @@ def _pace_section(timed: list[dict[str, Any]], dictations: int) -> dict[str, Any
             "avg_duration_sec": round(total_ms / 1000.0 / len(timed), 1) if timed else None,
             "avg_words_per_dictation": round(total_timed_words / len(timed), 1) if timed else None,
             "speaking_seconds": speaking_seconds,
-            "typing_wpm": TYPING_WPM,
+            "typing_wpm": typing_wpm,
+            "typing_wpm_source": typing_source,
+            "typing_test_at": typing_test_at,
             "time_saved_seconds": saved_seconds,
             "time_saved_minutes": round(saved_seconds / 60.0, 1),
             "sessions_timed": len(timed),
@@ -235,7 +257,8 @@ def _pace_section(timed: list[dict[str, Any]], dictations: int) -> dict[str, Any
         pace = {
             "avg_wpm": None, "median_wpm": None, "best_wpm": None, "last_wpm": None,
             "avg_duration_sec": None, "avg_words_per_dictation": None,
-            "speaking_seconds": 0.0, "typing_wpm": TYPING_WPM,
+            "speaking_seconds": 0.0, "typing_wpm": typing_wpm,
+            "typing_wpm_source": typing_source, "typing_test_at": typing_test_at,
             "time_saved_seconds": 0.0, "time_saved_minutes": 0.0,
             "sessions_timed": 0, "untimed": dictations, "wpm_history": [],
         }
@@ -672,9 +695,17 @@ def _dictionary_suggestions(ordered: list[dict[str, Any]], dictionary: dict[str,
 
 
 def build_insights(entries: Iterable[dict[str, Any]], now: float | None = None,
-                   dictionary: dict[str, str] | None = None) -> dict[str, Any]:
-    """Build the Insights payload from saved history entries (any order)."""
+                   dictionary: dict[str, str] | None = None,
+                   typing_wpm: int | None = None,
+                   typing_test_at: int = 0) -> dict[str, Any]:
+    """Build the Insights payload from saved history entries (any order).
+
+    typing_wpm is the typing speed measured by the fair speed test. When it is
+    None or out of range, "time saved" uses the 40 wpm average instead.
+    """
     now_ts = float(time.time() if now is None else now)
+    baseline_wpm, baseline_source = typing_baseline(typing_wpm)
+    baseline_at = max(0, _to_int(typing_test_at))
     items: list[tuple[int, int, dict[str, Any]]] = []
     for index, entry in enumerate(entries or []):
         if isinstance(entry, dict):
@@ -713,7 +744,7 @@ def build_insights(entries: Iterable[dict[str, Any]], now: float | None = None,
                 "latency_ms": max(0, _to_int(entry.get("latency_ms"))),
             })
 
-    pace = _pace_section(timed, dictations)
+    pace = _pace_section(timed, dictations, baseline_wpm, baseline_source, baseline_at)
     activity = _activity_section(ordered, now_ts)
     profile = _profile_section(ordered)
     profile["traits"] = _build_traits(pace, profile)

@@ -23,8 +23,22 @@ def pace_entry(ts: int, text: str, raw: str, app: str, latency_ms: int, target_w
 def main() -> int:
     home = Path(sys.argv[1])
     home.mkdir(parents=True, exist_ok=True)
+    now = datetime.now()
+    tested_at = int((now - timedelta(days=2)).timestamp())
     config = {
         "onboarding_done": True,
+        # A finished profile and a fair speed test: 47 wpm typing, 138 wpm with FreeFlow.
+        "profile": {"name": "Alex", "use_case": "messages", "typing_level": "average", "updated_at": tested_at},
+        "typing_wpm": 47,
+        "speed_test": {
+            "taken_at": tested_at,
+            "passage_id": "morning",
+            "attempt": 1,
+            "typing": {"wpm": 47, "accuracy": 94.4, "ms": 65100, "correct_words": 51, "total_words": 54, "words": 54},
+            "voice": {"wpm": 138, "accuracy": 96.3, "ms": 22600, "insert_ms": 410, "correct_words": 52, "total_words": 54, "words": 52},
+            "speedup": 2.94,
+            "time_saved_seconds": 42.1,
+        },
         "dictionary": {
             "free flow": "FreeFlow",
             "kuber netties": "Kubernetes",
@@ -36,8 +50,6 @@ def main() -> int:
         },
     }
     (home / "config.json").write_text(json.dumps(config, indent=2), encoding="utf-8")
-
-    now = datetime.now()
 
     def at(days_ago: int, hour: int, minute: int) -> int:
         day = (now - timedelta(days=days_ago)).replace(hour=hour, minute=minute, second=0, microsecond=0)

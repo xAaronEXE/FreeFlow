@@ -86,6 +86,7 @@ const state = {
   backendStatus: 'starting',
   backendMessage: '',
   outcomePending: false,
+  speedTestPhase: 'idle',
 };
 
 function log(...parts) {
@@ -394,6 +395,8 @@ function createHubWindow() {
   });
   hubWin.on('focus', () => {
     if (!backend || !state.connected || isQuitting) return;
+    // The fair speed test keeps global shortcuts active while its dictation round waits.
+    if (state.speedTestPhase === 'dictating') return;
     state.hotkeysPaused = true;
     backend.request('hotkeys.pause').catch(() => {});
   });
@@ -1182,6 +1185,7 @@ function buildInsightsMarkdown(insights) {
   lines.push(`- Average pace: ${pace.avg_wpm ? pace.avg_wpm + ' wpm' : 'not enough timed dictations'}`);
   lines.push(`- Day streak: ${activity.streak_days || 0} (best ${activity.longest_streak || 0})`);
   if (pace.sessions_timed) lines.push(`- Average pace details: median ${pace.median_wpm} wpm, fastest ${pace.best_wpm} wpm, latest ${pace.last_wpm} wpm`);
+  if (pace.sessions_timed) lines.push(`- Typing baseline for time saved: ${pace.typing_wpm || 40} wpm (${pace.typing_wpm_source === 'test' ? 'from your speed test' : 'default average'})`);
   lines.push('', '## Your talk profile', '', profile.summary || 'No profile yet.');
   const traits = Array.isArray(profile.traits) ? profile.traits : [];
   if (traits.length) {
@@ -1274,6 +1278,8 @@ function registerIpc() {
       applyOverlayVisibility();
       positionBar();
       positionCaption();
+      // The typing baseline (speed test) and profile live in the config, so Insights must follow.
+      await refreshInsights();
       broadcastState();
       updateTray();
       if (updateChannel() !== oldChannel) {
@@ -1378,6 +1384,62 @@ function registerIpc() {
     } catch (err) {
       return { ok: false, level: 0, error: err.message || 'Could not test the microphone.' };
     }
+  });
+
+  ipcMain.handle('speedtest:info', async (event) => {
+    if (!isHubSender(event)) return NOT_ALLOWED;
+    if (!backend || !state.connected) return { ok: false, error: 'The speech engine is not ready yet.' };
+    try {
+      const res = await backend.request('speedtest.info');
+      return { ok: true, ...res };
+    } catch (err) {
+      return { ok: false, error: err.message || 'Could not load the speed test.' };
+    }
+  });
+
+  ipcMain.handle('speedtest:score', async (event, payload) => {
+    if (!isHubSender(event)) return NOT_ALLOWED;
+    if (!backend || !state.connected) return { ok: false, error: 'The speech engine is not ready yet.' };
+    try {
+      const res = await backend.request('speedtest.score', payload || {});
+      return { ok: true, ...res };
+    } catch (err) {
+      return { ok: false, error: err.message || 'Could not score the speed test.' };
+    }
+  });
+
+  ipcMain.handle('speedtest:save', async (event, payload) => {
+    if (!isHubSender(event)) return NOT_ALLOWED;
+    if (!backend || !state.connected) return { ok: false, error: 'The speech engine is not ready yet.' };
+    try {
+      const res = await backend.request('speedtest.save', payload || {});
+      state.config = res.config || state.config;
+      await refreshInsights();
+      broadcastState();
+      return { ok: true, speed_test: res.speed_test, typing_wpm: res.typing_wpm, config: state.config };
+    } catch (err) {
+      return { ok: false, error: err.message || 'Could not save the speed test result.' };
+    }
+  });
+
+  // During the dictation round of the fair speed test, global shortcuts stay active
+  // even though the Hub window has focus, so the user can hold the hotkey in the test box.
+  ipcMain.handle('speedtest:phase', (event, phase) => {
+    if (!isHubSender(event)) return NOT_ALLOWED;
+    const active = phase === 'dictating';
+    state.speedTestPhase = active ? 'dictating' : 'idle';
+    if (backend && state.connected) {
+      // The core skips History for the test's dictation round while this phase is active.
+      backend.request('speedtest.phase', { phase: active ? 'dictating' : 'idle' }).catch(() => {});
+      if (active) {
+        state.hotkeysPaused = false;
+        backend.request('hotkeys.resume').catch(() => {});
+      } else if (hubWin && !hubWin.isDestroyed() && hubWin.isFocused()) {
+        state.hotkeysPaused = true;
+        backend.request('hotkeys.pause').catch(() => {});
+      }
+    }
+    return { ok: true, active };
   });
 
   ipcMain.handle('displays:list', (event) => {
@@ -1666,7 +1728,7 @@ async function runSmoke() {
     while (Date.now() < uiDeadline) {
       const readyText = await js(`document.querySelector('#enginePillText')?.textContent || ''`).catch(() => '');
       const titleText = await js(`document.querySelector('#heroTitle')?.textContent || ''`).catch(() => '');
-      if (readyText === 'Engine ready' && titleText === 'Ready when you are') break;
+      if (readyText === 'Engine ready' && titleText.startsWith('Ready when you are')) break;
       await sleep(150);
     }
     await sleep(700);
@@ -1726,10 +1788,10 @@ async function runSmoke() {
       || roleChecks.caption.barCluster !== 'undefined'
       || roleChecks.caption.openHub !== 'undefined' || roleChecks.caption.config !== 'undefined'
       || roleChecks.caption.loginGet !== 'undefined' || roleChecks.caption.loginSet !== 'undefined') throw new Error('caption preload exposes extra privileges');
-    const hubOnlyNames = ['reinsert', 'testMic', 'listDisplays', 'exportData', 'backupData', 'restoreData', 'checkUpdates', 'openExternal'];
-    const hubExtras = await js(`(() => { const names = ${JSON.stringify(['reinsert', 'testMic', 'listDisplays', 'exportData', 'backupData', 'restoreData', 'checkUpdates', 'openExternal'])}; return Object.fromEntries(names.map((n) => [n, typeof window.freeflow[n]])); })()`);
-    const barExtras = await barWin.webContents.executeJavaScript(`(() => { const names = ${JSON.stringify(['reinsert', 'testMic', 'listDisplays', 'exportData', 'backupData', 'restoreData', 'checkUpdates', 'openExternal'])}; return Object.fromEntries(names.map((n) => [n, typeof window.freeflow[n]])); })()`);
-    const captionExtras = await captionWin.webContents.executeJavaScript(`(() => { const names = ${JSON.stringify(['reinsert', 'testMic', 'listDisplays', 'exportData', 'backupData', 'restoreData', 'checkUpdates', 'openExternal'])}; return Object.fromEntries(names.map((n) => [n, typeof window.freeflow[n]])); })()`);
+    const hubOnlyNames = ['reinsert', 'testMic', 'listDisplays', 'exportData', 'backupData', 'restoreData', 'checkUpdates', 'openExternal', 'speedTestInfo', 'speedTestScore', 'speedTestSave', 'speedTestPhase'];
+    const hubExtras = await js(`(() => { const names = ${JSON.stringify(['reinsert', 'testMic', 'listDisplays', 'exportData', 'backupData', 'restoreData', 'checkUpdates', 'openExternal', 'speedTestInfo', 'speedTestScore', 'speedTestSave', 'speedTestPhase'])}; return Object.fromEntries(names.map((n) => [n, typeof window.freeflow[n]])); })()`);
+    const barExtras = await barWin.webContents.executeJavaScript(`(() => { const names = ${JSON.stringify(['reinsert', 'testMic', 'listDisplays', 'exportData', 'backupData', 'restoreData', 'checkUpdates', 'openExternal', 'speedTestInfo', 'speedTestScore', 'speedTestSave', 'speedTestPhase'])}; return Object.fromEntries(names.map((n) => [n, typeof window.freeflow[n]])); })()`);
+    const captionExtras = await captionWin.webContents.executeJavaScript(`(() => { const names = ${JSON.stringify(['reinsert', 'testMic', 'listDisplays', 'exportData', 'backupData', 'restoreData', 'checkUpdates', 'openExternal', 'speedTestInfo', 'speedTestScore', 'speedTestSave', 'speedTestPhase'])}; return Object.fromEntries(names.map((n) => [n, typeof window.freeflow[n]])); })()`);
     if (!hubOnlyNames.every((n) => hubExtras[n] === 'function')) throw new Error('hub preload is missing v0.5 APIs: ' + JSON.stringify(hubExtras));
     if (!hubOnlyNames.every((n) => barExtras[n] === 'undefined')) throw new Error('bar preload exposes hub-only v0.5 APIs');
     if (!hubOnlyNames.every((n) => captionExtras[n] === 'undefined')) throw new Error('caption preload exposes hub-only v0.5 APIs');
@@ -1858,7 +1920,13 @@ async function runSmoke() {
           paceBars: document.querySelectorAll('#paceChart .bar-col').length,
           recapLines: document.querySelectorAll('#weeklyRecap li').length,
           trendBars: document.querySelectorAll('#trendChart .bar-col').length,
-          fontSize: getComputedStyle(document.querySelector('#profileSummary')).fontSize
+          fontSize: getComputedStyle(document.querySelector('#profileSummary')).fontSize,
+          savedHint: [...document.querySelectorAll('#view-insights .insights-stats .stat')].find((s) => s.querySelector('.stat-label')?.textContent === 'Time saved')?.querySelector('.stat-hint')?.textContent || '',
+          speedCard: Boolean(document.querySelector('#speedCard')),
+          speedTyping: document.querySelector('#speedTypingValue')?.textContent || '',
+          speedVoice: document.querySelector('#speedVoiceValue')?.textContent || '',
+          speedBaseline: document.querySelector('#speedBaselineText')?.textContent || '',
+          speedActions: [...document.querySelectorAll('#speedCard button')].map((b) => b.id)
         })`);
         if (insightsUi.stats !== 4) throw new Error('Insights should show 4 summary stats: ' + JSON.stringify(insightsUi));
         if (insightsUi.recapLines < 1) throw new Error('Insights weekly recap is missing: ' + JSON.stringify(insightsUi));
@@ -1870,6 +1938,16 @@ async function runSmoke() {
         if (insightsUi.appRows < 1) throw new Error('Insights should show top apps');
         if (insightsUi.activityBars !== 14) throw new Error('Insights activity chart should have 14 daily bars, got ' + insightsUi.activityBars);
         if (insightsUi.paceBars < 1) throw new Error('Insights pace chart has no bars');
+        if (!insightsUi.speedCard) throw new Error('Insights speed card is missing');
+        if (insightsUi.speedTyping !== '47' || insightsUi.speedVoice !== '138') throw new Error('Insights speed card values are wrong: ' + JSON.stringify(insightsUi));
+        if (!/tested typing speed of 47 wpm/.test(insightsUi.speedBaseline) || !/instead of the default 40 wpm/.test(insightsUi.speedBaseline)) {
+          throw new Error('Insights speed card baseline text is wrong: ' + insightsUi.speedBaseline);
+        }
+        if (!/vs\. your 47 wpm typing/.test(insightsUi.savedHint)) throw new Error('Time saved hint does not show the tested baseline: ' + insightsUi.savedHint);
+        if (insightsUi.speedActions.join(',') !== 'speedStartBtn,speedDefaultBtn') throw new Error('Insights speed card actions are wrong: ' + JSON.stringify(insightsUi.speedActions));
+        if (Number(insightsSnap.pace.typing_wpm) !== 47 || insightsSnap.pace.typing_wpm_source !== 'test') {
+          throw new Error('insights pace should carry the tested typing baseline: ' + JSON.stringify(insightsSnap.pace));
+        }
       }
       if (view === 'dictionary') {
         dictUi = await js(`({
@@ -1938,6 +2016,9 @@ async function runSmoke() {
           exportButtons: ['exportCsv', 'exportMd', 'backupData', 'restoreData'].filter((id) => Boolean(document.getElementById(id))).length,
           checkUpdates: Boolean(document.querySelector('#checkUpdates')),
           resetOnboarding: Boolean(document.querySelector('#resetOnboarding')),
+          openSpeedTest: Boolean(document.querySelector('#openSpeedTest')),
+          speedSettingText: document.querySelector('#speedSettingText')?.textContent || '',
+          profileSettingText: document.querySelector('#profileSettingText')?.textContent || '',
           updateStatus: document.querySelector('#updateStatus')?.textContent || '',
           updateChannel: document.querySelector('#updateChannel')?.value || '',
           updateChannelOptions: document.querySelectorAll('#updateChannel option').length
@@ -1951,10 +2032,16 @@ async function runSmoke() {
         if (settingsUi.displayOptions < 1) throw new Error('display select has no options');
         if (settingsUi.barPosition !== 'right' || settingsUi.captionSize !== 'medium') throw new Error('bar/caption settings are wrong: ' + JSON.stringify(settingsUi));
         if (settingsUi.exportButtons !== 4 || !settingsUi.checkUpdates || !settingsUi.resetOnboarding) throw new Error('data/update controls are missing: ' + JSON.stringify(settingsUi));
-        await js(`document.querySelector('#content').scrollTop = 950`);
+        if (!settingsUi.openSpeedTest || !/tested typing speed of 47 wpm/.test(settingsUi.speedSettingText)) {
+          throw new Error('speed baseline setting row is wrong: ' + JSON.stringify(settingsUi));
+        }
+        if (!/Alex/.test(settingsUi.profileSettingText) || !/Messages and email/.test(settingsUi.profileSettingText)) {
+          throw new Error('profile setting row is wrong: ' + settingsUi.profileSettingText);
+        }
+        await js(`(() => { const c = document.querySelector('#content'); c.style.scrollBehavior = 'auto'; c.scrollTop = 950; })()`);
         await sleep(250);
         await shot(hubWin, 'hub-settings-apps.png');
-        await js(`document.querySelector('#content').scrollTop = 99999`);
+        await js(`(() => { const c = document.querySelector('#content'); c.style.scrollBehavior = 'auto'; c.scrollTop = 99999; })()`);
         await sleep(250);
         await shot(hubWin, 'hub-settings-data.png');
         await js(`document.querySelector('#content').scrollTop = 0`);
@@ -2003,7 +2090,7 @@ async function runSmoke() {
     if (updateWin.isVisible()) throw new Error('update popup did not hide after Dismiss');
 
     // Up-to-date state: green light and clear text in Hub and bar.
-    state.updateInfo = { status: 'ok', latest: 'v0.5.0', url: 'https://github.com/xAaronEXE/FreeFlow/releases/tag/v0.5.0', available: false, message: '', channel: 'stable' };
+    state.updateInfo = { status: 'ok', latest: 'v0.6.0', url: 'https://github.com/xAaronEXE/FreeFlow/releases/tag/v0.6.0', available: false, message: '', channel: 'stable' };
     broadcastState();
     await sleep(350);
     const currentState = await js(`({
@@ -2207,6 +2294,363 @@ async function runSmoke() {
       throw new Error('bar did not return to idle after the state checks: ' + JSON.stringify(restoredState));
     }
 
+    // Onboarding profile + fair speed test, through the real UI, IPC and backend.
+    await js(`document.querySelector('#nav button[data-view="home"]').click()`);
+    await waitForRenderer(hubWin, '#view-home.active');
+    const reopen = await js(`window.freeflow.updateConfig(Object.assign({}, ${JSON.stringify(state.config)}, { onboarding_done: false }))`);
+    if (!reopen || !reopen.ok) throw new Error('could not reopen onboarding for the smoke check: ' + JSON.stringify(reopen));
+    let onboardingUi = null;
+    const onboardDeadline = Date.now() + 8000;
+    while (Date.now() < onboardDeadline) {
+      onboardingUi = await js(`(() => {
+        const card = document.querySelector('#onboardingCard');
+        if (!card || card.hidden) return null;
+        return {
+          steps: document.querySelectorAll('#onboardingCard .onboarding-step').length,
+          stepNums: [...document.querySelectorAll('#onboardingCard .step-num')].map((n) => n.textContent).join(','),
+          name: document.querySelector('#profileName')?.value || '',
+          useCase: document.querySelector('#profileUseCase')?.value || '',
+          typingLevel: document.querySelector('#profileTyping')?.value || '',
+          useCaseOptions: document.querySelectorAll('#profileUseCase option').length,
+          typingOptions: document.querySelectorAll('#profileTyping option').length,
+          speedSummary: document.querySelector('#speedTestResult')?.textContent || '',
+          speedBtn: document.querySelector('#startSpeedTest')?.textContent || '',
+          title: document.querySelector('#heroTitle')?.textContent || '',
+        };
+      })()`).catch(() => null);
+      if (onboardingUi) break;
+      await sleep(150);
+    }
+    if (!onboardingUi) throw new Error('onboarding card did not show after reopening it');
+    if (onboardingUi.steps !== 5 || onboardingUi.stepNums !== '1,2,3,4,5') throw new Error('onboarding should show 5 numbered steps: ' + JSON.stringify(onboardingUi));
+    if (onboardingUi.name !== 'Alex' || onboardingUi.useCase !== 'messages' || onboardingUi.typingLevel !== 'average') {
+      throw new Error('profile inputs are not prefilled from the saved profile: ' + JSON.stringify(onboardingUi));
+    }
+    if (onboardingUi.useCaseOptions !== 4 || onboardingUi.typingOptions !== 4) throw new Error('profile options are wrong: ' + JSON.stringify(onboardingUi));
+    if (!/you type at 47 wpm/.test(onboardingUi.speedSummary) || !/138 wpm/.test(onboardingUi.speedSummary) || !/2\.9× faster/.test(onboardingUi.speedSummary)) {
+      throw new Error('onboarding speed step does not show the saved test: ' + onboardingUi.speedSummary);
+    }
+    if (onboardingUi.speedBtn !== 'Test again') throw new Error('onboarding speed button text is wrong: ' + onboardingUi.speedBtn);
+    if (onboardingUi.title !== 'Ready when you are, Alex') throw new Error('hero greeting should use the profile name: ' + onboardingUi.title);
+    await shot(hubWin, 'hub-onboarding.png');
+
+    // Edit the profile answers. Starting the test saves them before round 1.
+    await js(`(() => {
+      const name = document.querySelector('#profileName');
+      name.value = 'Alex Rivera';
+      name.dispatchEvent(new Event('input', { bubbles: true }));
+      document.querySelector('#profileUseCase').value = 'code';
+      document.querySelector('#profileTyping').value = 'fast';
+      document.querySelector('#startSpeedTest').click();
+    })()`);
+    let speedIntro = null;
+    const introDeadline = Date.now() + 8000;
+    while (Date.now() < introDeadline) {
+      speedIntro = await js(`(() => {
+        if (document.querySelector('#speedModal').classList.contains('hidden')) return null;
+        return {
+          title: document.querySelector('#speedTitle')?.textContent || '',
+          introShown: !document.querySelector('#speedIntro').hidden,
+          typeHidden: document.querySelector('#speedTypeScreen').hidden,
+          rules: document.querySelectorAll('#speedIntro .speed-rules li').length,
+          fairNote: document.querySelector('#speedIntro .speed-fair-note')?.textContent || '',
+          startLabel: document.querySelector('#speedStartType')?.textContent || '',
+        };
+      })()`).catch(() => null);
+      if (speedIntro) break;
+      await sleep(150);
+    }
+    if (!speedIntro) throw new Error('speed test modal did not open from onboarding');
+    if (!speedIntro.introShown || !speedIntro.typeHidden) throw new Error('speed test should open on the intro screen: ' + JSON.stringify(speedIntro));
+    if (speedIntro.rules !== 3 || !/favors typing/.test(speedIntro.fairNote)) throw new Error('speed test fair rules are missing: ' + JSON.stringify(speedIntro));
+    const profileAfterStart = (await js(`window.freeflow.getState()`)).config.profile;
+    if (!profileAfterStart || profileAfterStart.name !== 'Alex Rivera' || profileAfterStart.use_case !== 'code' || profileAfterStart.typing_level !== 'fast') {
+      throw new Error('starting the speed test did not save the profile answers: ' + JSON.stringify(profileAfterStart));
+    }
+    await shot(hubWin, 'speed-test-intro.png');
+
+    // Round 1: typing. Paste is blocked, and the round auto-finishes on a full match.
+    await js(`document.querySelector('#speedStartType').click()`);
+    await sleep(350);
+    const typeUi = await js(`({
+      shown: !document.querySelector('#speedTypeScreen').hidden,
+      title: document.querySelector('#speedTitle')?.textContent || '',
+      passage: document.querySelector('#speedTypePassage')?.textContent || '',
+      passageSelectable: getComputedStyle(document.querySelector('#speedTypePassage')).userSelect,
+      words: document.querySelector('#speedTypeWords')?.textContent || '',
+      time: document.querySelector('#speedTypeTime')?.textContent || '',
+      liveWpm: document.querySelector('#speedTypeLiveWpm')?.textContent || '',
+    })`);
+    if (!typeUi.shown || typeUi.passage.length < 100 || !/^0 \/ \d+$/.test(typeUi.words) || typeUi.time !== '0.0 s' || typeUi.liveWpm !== '—') {
+      throw new Error('typing round screen is wrong: ' + JSON.stringify(typeUi));
+    }
+    if (typeUi.passageSelectable !== 'none') throw new Error('typing passage should not be selectable: ' + typeUi.passageSelectable);
+    const scoringTokens = (text) => (String(text).replace(/’/g, "'").toLowerCase().match(/[^\W_]+(?:'[^\W_]+)*/g) || []).length;
+    const totalWords = scoringTokens(typeUi.passage);
+    const expectedTypingWpm = Math.round(totalWords * 60000 / 64800);
+    const expectedVoiceWpm = Math.round((totalWords - 1) * 60000 / 21000);
+    const expectedSpeedup = Math.round((expectedVoiceWpm / expectedTypingWpm) * 100) / 100;
+    const expectedTimes = (Math.round(expectedSpeedup * 10) / 10) + '×';
+    const expectedVoiceAccuracy = Math.round(100 * (totalWords - 1) / totalWords) + '%';
+    const pasteCheck = await js(`(() => {
+      const input = document.querySelector('#speedTypeInput');
+      const ev = new Event('paste', { bubbles: true, cancelable: true });
+      input.dispatchEvent(ev);
+      return { prevented: ev.defaultPrevented, noteShown: !document.querySelector('#speedPasteNote').hidden, value: input.value };
+    })()`);
+    if (!pasteCheck.prevented || !pasteCheck.noteShown || pasteCheck.value !== '') throw new Error('paste was not blocked on the typing test: ' + JSON.stringify(pasteCheck));
+    await shot(hubWin, 'speed-test-typing.png');
+    const typeRun = await js(`(() => {
+      const input = document.querySelector('#speedTypeInput');
+      input.focus();
+      input.value = 't';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      // Rewind the clock so the round takes 64.8 s, as a 50 wpm typist would.
+      ui.speed.typeStartedAt = performance.now() - 64800;
+      input.value = document.querySelector('#speedTypePassage').textContent;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      return { started: ui.speed.typeStartedAt > 0, done: ui.speed.typeDone, saving: ui.speed.saving };
+    })()`);
+    if (!typeRun.done || !typeRun.saving) throw new Error('typing round did not auto-finish when the passage matched: ' + JSON.stringify(typeRun));
+
+    // Round 2: speaking. The thinking train in main must keep hotkeys live while the Hub is open.
+    let speakUi = null;
+    const speakDeadline = Date.now() + 8000;
+    while (Date.now() < speakDeadline) {
+      speakUi = await js(`(() => {
+        if (document.querySelector('#speedSpeakScreen').hidden) return null;
+        return {
+          title: document.querySelector('#speedTitle')?.textContent || '',
+          chip: document.querySelector('#speedTypedChip')?.textContent || '',
+          keys: [...document.querySelectorAll('#speedSpeakKeys kbd')].map((k) => k.textContent).join('+'),
+          keycaps: document.querySelectorAll('#speedSpeakKeys kbd').length,
+          samePassage: document.querySelector('#speedSpeakPassage')?.textContent === document.querySelector('#speedTypePassage')?.textContent,
+          status: document.querySelector('#speedSpeakStatus')?.textContent || '',
+          input: document.querySelector('#speedSpeakInput')?.value || '',
+        };
+      })()`).catch(() => null);
+      if (speakUi) break;
+      await sleep(150);
+    }
+    if (!speakUi) throw new Error('typing round did not finish into the speaking round');
+    if (!new RegExp('Typed: ' + expectedTypingWpm + ' wpm net').test(speakUi.chip) || !/100% accuracy/.test(speakUi.chip)) {
+      throw new Error('typing round score chip is wrong: ' + speakUi.chip);
+    }
+    if (speakUi.keycaps !== 3 || !/Ctrl/i.test(speakUi.keys) || !/Alt/i.test(speakUi.keys) || !/K/.test(speakUi.keys)) {
+      throw new Error('speaking round should show the push-to-talk keys: ' + JSON.stringify(speakUi));
+    }
+    if (!speakUi.samePassage) throw new Error('speaking round must show the same passage as round 1');
+    if (speakUi.input !== '') throw new Error('speaking box should start empty');
+    const phaseDeadline = Date.now() + 3000;
+    while (Date.now() < phaseDeadline && state.speedTestPhase !== 'dictating') await sleep(100);
+    if (state.speedTestPhase !== 'dictating') throw new Error('speaking round did not keep hotkeys live in main: ' + state.speedTestPhase);
+    const phaseSnap = await js(`window.freeflow.getState().then((s) => s.speedTestPhase)`);
+    if (phaseSnap !== 'dictating') throw new Error('renderer state does not carry speedTestPhase: ' + phaseSnap);
+    await shot(hubWin, 'speed-test-speak.png');
+
+    // Simulate the dictation pipeline result (one word wrong, 21 s speaking, 380 ms insert).
+    const spokenWords = speakUi.samePassage ? typeUi.passage.trim().split(/\s+/) : [];
+    spokenWords[9] = 'zebra';
+    const spokenText = spokenWords.join(' ');
+    state.engineState = 'recording';
+    state.partial = 'The first few words';
+    broadcastState();
+    await sleep(300);
+    const recordingUi = await js(`({
+      status: document.querySelector('#speedSpeakStatus')?.dataset.state || '',
+      statusText: document.querySelector('#speedSpeakStatus')?.textContent || '',
+      readOnly: document.querySelector('#speedSpeakInput')?.readOnly
+    })`);
+    if (recordingUi.status !== 'live' || !/Listening/.test(recordingUi.statusText) || recordingUi.readOnly !== true) {
+      throw new Error('speaking round did not react to recording: ' + JSON.stringify(recordingUi));
+    }
+    state.engineState = 'idle';
+    state.partial = '';
+    state.resultSeq += 1;
+    state.lastResult = {
+      session: 99, ok: true, text: spokenText, latency_ms: 380, method: 'clipboard',
+      words: spokenWords.length, duration_ms: 21000, wpm: expectedVoiceWpm,
+    };
+    broadcastState();
+    let resultUi = null;
+    const resultDeadline = Date.now() + 8000;
+    while (Date.now() < resultDeadline) {
+      resultUi = await js(`(() => {
+        if (document.querySelector('#speedResultScreen').hidden) return null;
+        return {
+          title: document.querySelector('#speedTitle')?.textContent || '',
+          verdict: document.querySelector('#speedVerdict')?.textContent || '',
+          verdictSub: document.querySelector('#speedVerdictSub')?.textContent || '',
+          typingBig: document.querySelector('#speedTypingBig')?.textContent || '',
+          typingMeta: document.querySelector('#speedTypingMeta')?.textContent || '',
+          voiceBig: document.querySelector('#speedVoiceBig')?.textContent || '',
+          voiceMeta: document.querySelector('#speedVoiceMeta')?.textContent || '',
+          savedLine: document.querySelector('#speedSavedLine')?.textContent || '',
+          baselineNote: document.querySelector('#speedBaselineNote')?.textContent || '',
+        };
+      })()`).catch(() => null);
+      if (resultUi) break;
+      await sleep(150);
+    }
+    if (!resultUi) throw new Error('dictation result did not finish the speed test');
+    if (resultUi.typingBig !== String(expectedTypingWpm) || !/100% accuracy/.test(resultUi.typingMeta)
+      || !new RegExp(totalWords + ' of ' + totalWords + ' words').test(resultUi.typingMeta) || !/64\.8 s typing/.test(resultUi.typingMeta)) {
+      throw new Error('typing result card is wrong: ' + JSON.stringify({ resultUi, totalWords, expectedTypingWpm }));
+    }
+    if (resultUi.voiceBig !== String(expectedVoiceWpm) || !new RegExp(expectedVoiceAccuracy + ' accuracy').test(resultUi.voiceMeta)
+      || !new RegExp((totalWords - 1) + ' of ' + totalWords + ' words').test(resultUi.voiceMeta)
+      || !/21\.0 s speaking/.test(resultUi.voiceMeta) || !/0\.4 s insert/.test(resultUi.voiceMeta)) {
+      throw new Error('voice result card is wrong: ' + JSON.stringify({ resultUi, totalWords, expectedVoiceWpm, expectedVoiceAccuracy }));
+    }
+    if (!resultUi.verdict.startsWith('FreeFlow is ' + expectedTimes + ' faster')
+      || !new RegExp('type at ' + expectedTypingWpm + ' wpm net').test(resultUi.verdictSub)
+      || !new RegExp('speak at ' + expectedVoiceWpm + ' wpm net').test(resultUi.verdictSub)) {
+      throw new Error('speed test verdict is wrong: ' + JSON.stringify({ resultUi, expectedTimes }));
+    }
+    if (!/Time saved on this passage: 43\.4 s/.test(resultUi.savedLine)) throw new Error('time saved line is wrong: ' + resultUi.savedLine);
+    if (!new RegExp('typing speed of ' + expectedTypingWpm + ' wpm from this test').test(resultUi.baselineNote)) throw new Error('baseline note is wrong: ' + resultUi.baselineNote);
+
+    const savedCfg = await js(`window.freeflow.getState().then((s) => ({ typing_wpm: s.config.typing_wpm, speed_test: s.config.speed_test }))`);
+    const savedTest = savedCfg.speed_test || {};
+    if (Number(savedCfg.typing_wpm) !== expectedTypingWpm) throw new Error('saved typing baseline is wrong: ' + JSON.stringify(savedCfg));
+    if (savedTest.passage_id !== 'team' || savedTest.attempt !== 2 || !savedTest.typing || !savedTest.voice
+      || savedTest.typing.wpm !== expectedTypingWpm || savedTest.voice.wpm !== expectedVoiceWpm) {
+      throw new Error('saved speed test record is wrong: ' + JSON.stringify(savedTest));
+    }
+    if (Math.abs(Number(savedTest.speedup) - expectedSpeedup) > 0.01 || Math.abs(Number(savedTest.time_saved_seconds) - 43.4) > 0.06) {
+      throw new Error('saved speedup or time saved is wrong: ' + JSON.stringify(savedTest));
+    }
+    if (state.speedTestPhase !== 'idle') throw new Error('speed test phase should return to idle after saving: ' + state.speedTestPhase);
+    await shot(hubWin, 'speed-test-result.png');
+
+    // Done closes the modal and updates the onboarding step.
+    await js(`document.querySelector('#speedDone').click()`);
+    await sleep(450);
+    const afterSpeed = await js(`({
+      modalClosed: document.querySelector('#speedModal').classList.contains('hidden'),
+      summary: document.querySelector('#speedTestResult')?.textContent || '',
+      btn: document.querySelector('#startSpeedTest')?.textContent || '',
+    })`);
+    if (!afterSpeed.modalClosed) throw new Error('speed test modal did not close after Done');
+    if (!new RegExp('you type at ' + expectedTypingWpm + ' wpm').test(afterSpeed.summary)
+      || !new RegExp('speak at ' + expectedVoiceWpm + ' wpm').test(afterSpeed.summary)
+      || !afterSpeed.summary.includes(expectedTimes + ' faster') || !/uses your typing speed for Time saved/.test(afterSpeed.summary)) {
+      throw new Error('onboarding speed step did not update after the test: ' + afterSpeed.summary);
+    }
+    if (afterSpeed.btn !== 'Test again') throw new Error('onboarding speed button should say Test again: ' + afterSpeed.btn);
+
+    // Insights uses the new typing baseline, and the baseline can be turned off and on again.
+    await js(`document.querySelector('#nav button[data-view="insights"]').click()`);
+    await waitForRenderer(hubWin, '#view-insights.active');
+    await sleep(600);
+    const savedHint = () => `[...document.querySelectorAll('#view-insights .insights-stats .stat')].find((s) => s.querySelector('.stat-label')?.textContent === 'Time saved')?.querySelector('.stat-hint')?.textContent || ''`;
+    const speedCardUi = await js(`({
+      exists: Boolean(document.querySelector('#speedCard')),
+      typing: document.querySelector('#speedTypingValue')?.textContent || '',
+      voice: document.querySelector('#speedVoiceValue')?.textContent || '',
+      baseline: document.querySelector('#speedBaselineText')?.textContent || '',
+      savedHint: ${savedHint()},
+      actions: [...document.querySelectorAll('#speedCard button')].map((b) => b.id)
+    })`);
+    if (!speedCardUi.exists || speedCardUi.typing !== String(expectedTypingWpm) || speedCardUi.voice !== String(expectedVoiceWpm)) {
+      throw new Error('Insights speed card did not update after the retake: ' + JSON.stringify(speedCardUi));
+    }
+    if (!new RegExp('tested typing speed of ' + expectedTypingWpm + ' wpm instead of the default 40 wpm').test(speedCardUi.baseline)) {
+      throw new Error('Insights speed card baseline text is wrong after the retake: ' + speedCardUi.baseline);
+    }
+    if (!new RegExp('vs\\. your ' + expectedTypingWpm + ' wpm typing').test(speedCardUi.savedHint)) {
+      throw new Error('Insights Time saved hint is wrong after the retake: ' + speedCardUi.savedHint);
+    }
+    if (speedCardUi.actions.join(',') !== 'speedStartBtn,speedDefaultBtn') throw new Error('Insights speed card actions are wrong: ' + JSON.stringify(speedCardUi.actions));
+    await js(`document.querySelector('#content').scrollTop = 0`);
+    await sleep(200);
+    await shot(hubWin, 'hub-insights-speed.png');
+
+    // Turn the baseline off: Time saved falls back to 40 wpm.
+    await js(`document.querySelector('#speedDefaultBtn').click()`);
+    let resetUi = null;
+    const baselineDeadline = Date.now() + 8000;
+    while (Date.now() < baselineDeadline) {
+      resetUi = await js(`({
+        baseline: document.querySelector('#speedBaselineText')?.textContent || '',
+        savedHint: ${savedHint()},
+        actions: [...document.querySelectorAll('#speedCard button')].map((b) => b.id),
+      })`);
+      if (/default 40 wpm/.test(resetUi.baseline) && /vs\. typing at 40 wpm/.test(resetUi.savedHint)) break;
+      await sleep(150);
+    }
+    const resetSnap = await js(`window.freeflow.getState().then((s) => ({ typing_wpm: s.config.typing_wpm, pace: s.insights && s.insights.pace }))`);
+    if (Number(resetSnap.typing_wpm) !== 0 || !resetSnap.pace || Number(resetSnap.pace.typing_wpm) !== 40 || resetSnap.pace.typing_wpm_source !== 'default') {
+      throw new Error('resetting the typing baseline did not return to the default: ' + JSON.stringify(resetSnap));
+    }
+    if (!new RegExp('Your tested typing speed \\(' + expectedTypingWpm + ' wpm\\) is saved').test(resetUi.baseline)
+      || !/vs\. typing at 40 wpm/.test(resetUi.savedHint) || resetUi.actions.join(',') !== 'speedStartBtn,speedUseTestBtn') {
+      throw new Error('speed card after resetting the baseline is wrong: ' + JSON.stringify(resetUi));
+    }
+
+    // Turn it back on with the saved test result.
+    await js(`document.querySelector('#speedUseTestBtn').click()`);
+    let restoredUi = null;
+    const restoreDeadline = Date.now() + 8000;
+    while (Date.now() < restoreDeadline) {
+      restoredUi = await js(`({
+        baseline: document.querySelector('#speedBaselineText')?.textContent || '',
+        savedHint: ${savedHint()},
+        actions: [...document.querySelectorAll('#speedCard button')].map((b) => b.id),
+        useBtn: document.querySelector('#speedUseTestBtn')?.textContent || '',
+      })`);
+      if (new RegExp('tested typing speed of ' + expectedTypingWpm + ' wpm').test(restoredUi.baseline) && new RegExp('vs\\. your ' + expectedTypingWpm + ' wpm typing').test(restoredUi.savedHint)) break;
+      await sleep(150);
+    }
+    const restoredSnap = await js(`window.freeflow.getState().then((s) => ({ typing_wpm: s.config.typing_wpm, pace: s.insights && s.insights.pace }))`);
+    if (Number(restoredSnap.typing_wpm) !== expectedTypingWpm || !restoredSnap.pace
+      || Number(restoredSnap.pace.typing_wpm) !== expectedTypingWpm || restoredSnap.pace.typing_wpm_source !== 'test') {
+      throw new Error('restoring the typing baseline failed: ' + JSON.stringify(restoredSnap));
+    }
+    if (restoredUi.actions.join(',') !== 'speedStartBtn,speedDefaultBtn') throw new Error('speed card actions after restore are wrong: ' + JSON.stringify(restoredUi));
+
+    // Finish setup saves the profile answers and closes the guide.
+    await js(`document.querySelector('#nav button[data-view="home"]').click()`);
+    await waitForRenderer(hubWin, '#view-home.active');
+    await sleep(300);
+    await js(`document.querySelector('#onboardingDone').click()`);
+    let finishUi = null;
+    const finishDeadline = Date.now() + 8000;
+    while (Date.now() < finishDeadline) {
+      finishUi = await js(`window.freeflow.getState().then((s) => ({
+        done: Boolean(s.config.onboarding_done),
+        profile: s.config.profile,
+        typing_wpm: s.config.typing_wpm,
+        cardHidden: document.querySelector('#onboardingCard')?.hidden === true,
+        title: document.querySelector('#heroTitle')?.textContent || '',
+      }))`);
+      if (finishUi.done && finishUi.cardHidden) break;
+      await sleep(150);
+    }
+    if (!finishUi.done || !finishUi.cardHidden) throw new Error('Finish setup did not close the onboarding guide: ' + JSON.stringify(finishUi));
+    if (!finishUi.profile || finishUi.profile.name !== 'Alex Rivera' || finishUi.profile.use_case !== 'code' || finishUi.profile.typing_level !== 'fast') {
+      throw new Error('Finish setup did not save the profile: ' + JSON.stringify(finishUi));
+    }
+    if (Number(finishUi.typing_wpm) !== expectedTypingWpm) throw new Error('typing baseline changed unexpectedly: ' + JSON.stringify(finishUi));
+    if (finishUi.title !== 'Ready when you are, Alex') throw new Error('hero greeting did not use the saved profile name: ' + finishUi.title);
+    const speedUi = {
+      onboarding: onboardingUi,
+      intro: speedIntro,
+      typeUi: { shown: typeUi.shown, words: typeUi.words, passageLength: typeUi.passage.length, passageSelectable: typeUi.passageSelectable },
+      pasteCheck,
+      typeRun,
+      speakUi,
+      recordingUi,
+      resultUi,
+      expected: { totalWords, expectedTypingWpm, expectedVoiceWpm, expectedSpeedup, expectedTimes, expectedVoiceAccuracy },
+      saved: savedTest,
+      afterSpeed,
+      speedCard: speedCardUi,
+      baselineReset: { resetUi, resetSnap },
+      baselineRestored: { restoredUi, restoredSnap },
+      finish: finishUi,
+    };
+
     // The round Hub button must open the Hub through IPC.
     if (hubWin.isVisible()) throw new Error('hub was visible before the bar Hub-button click');
     await barWin.webContents.executeJavaScript(`document.querySelector('#hubBtn').click()`);
@@ -2247,6 +2691,7 @@ async function runSmoke() {
       updateUi,
       captionSizeUi,
       pausedUi,
+      speedUi,
       hubExtras,
       micProbe,
       insights: {

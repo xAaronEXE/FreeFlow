@@ -539,5 +539,26 @@ class PipelineFocusTests(EngineTestCase):
         self.assertTrue(any(k == "result" and p["ok"] for k, p in self.events))
 
 
+class SpeedTestHistoryTests(EngineTestCase):
+    def test_suppressed_dictation_is_not_saved_and_next_one_is(self):
+        # The fair speed test sets suppression before its dictation round, so the
+        # test passage never lands in History or changes Insights.
+        with tempfile.TemporaryDirectory() as tmp:
+            history = History(Path(tmp) / "history.jsonl", 10)
+            audio = np.full(16000 * 2, 0.2, dtype=np.float32)
+            self.build(asr=FakeAsr(text="the team meets on monday"), capture_audio=audio, history=history)
+            self.engine.set_suppress_history(True)
+            self.assertTrue(self.engine.start(hands_free=False))
+            self.assertTrue(self.engine.commit())
+            self.assertTrue(self.engine.wait_idle(5.0))
+            self.assertEqual(history.recent(10), [])
+            self.assertEqual(len(self.injector.calls), 1)
+            # The flag is one-shot: the next normal dictation is saved again.
+            self.assertTrue(self.engine.start(hands_free=False))
+            self.assertTrue(self.engine.commit())
+            self.assertTrue(self.engine.wait_idle(5.0))
+            self.assertEqual(len(history.recent(10)), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

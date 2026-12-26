@@ -25,6 +25,13 @@ const ui = {
   snippetSearch: '',
   displays: [],
   onboarding: { visible: false, combo: '', mic: 'idle', keys: false, practice: false, pressed: new Set() },
+  speed: {
+    info: null, open: false, phase: 'idle', passage: null, passageId: '',
+    typedText: '', typedMs: 0, typedScore: null,
+    typeStartedAt: 0, typeDone: false, typeTimer: null, pasteTimer: null,
+    speakActive: false, speakBusy: false, speakSeq: 0, speakErrorSeq: 0,
+    speakPendingError: '', saving: false, record: null,
+  },
   historyKey: '',
   insightsKey: null,
   shortcutDraft: null,
@@ -208,6 +215,10 @@ function applyState(snapshot) {
         insights.pace.avg_wpm,
         insights.pace.sessions_timed,
         insights.pace.best_wpm,
+        insights.pace.typing_wpm,
+        insights.pace.typing_wpm_source,
+        insights.pace.typing_test_at,
+        insights.pace.time_saved_seconds,
         insights.activity.streak_days,
         insights.profile.raw_words,
       ].join('|')
@@ -225,6 +236,7 @@ function applyState(snapshot) {
     renderDictionarySuggestions();
   }
   if (historyChanged || insightsChanged) renderStats();
+  handleSpeedDictationState(snapshot);
 }
 
 function syncConfig(snapshot) {
@@ -237,6 +249,8 @@ function syncConfig(snapshot) {
   if (!ui.dirty.snippets) populateSnippets(cfg);
   if (!ui.dirty.shortcuts) populateShortcuts(cfg);
   if (!ui.dirty.settings) populateSettings(cfg);
+  populateProfileInputs(cfg);
+  if (ui.view === 'insights' && ui.state && ui.state.insights) renderInsights();
 }
 
 function syncDevices(snapshot) {
@@ -332,6 +346,7 @@ function renderChrome() {
   renderHero(state, cfg, connected, engine);
   renderResult(state);
   renderOnboarding(state);
+  renderSettingsInfo(cfg);
   renderUpdateInfo(state);
 
   const badge = $('#historyBadge');
@@ -421,7 +436,8 @@ function renderHero(state, cfg, connected, engine) {
     actions.appendChild(heroActionButton('Cancel', 'ghost', 'cancel'));
   } else {
     eyebrow.textContent = 'READY';
-    title.textContent = 'Ready when you are';
+    const firstName = String((cfg.profile && cfg.profile.name) || '').trim().split(/\s+/)[0] || '';
+    title.textContent = firstName ? `Ready when you are, ${firstName}` : 'Ready when you are';
     sub.textContent = state.model && state.model.state === 'error'
       ? 'The speech model failed to load. Open Settings to pick another model or check the connection.'
       : 'Click a text box, hold your push-to-talk keys, speak, then release. FreeFlow types the text into that box.';
@@ -658,6 +674,7 @@ function renderInsights() {
       : emptyBlock('pulse', 'Waiting for the engine',
         'Your insights will appear here as soon as the speech engine is ready.'));
     body.appendChild(card);
+    renderSpeedCard(body);
     return;
   }
   if (!data.has_data) {
@@ -665,6 +682,7 @@ function renderInsights() {
     card.appendChild(emptyBlock('pulse', 'No insights yet',
       'Finish a few dictations and FreeFlow will show your words per minute, activity and talk profile here. Everything stays on this PC.'));
     body.appendChild(card);
+    renderSpeedCard(body);
     return;
   }
   const totals = data.totals || {};
@@ -695,11 +713,18 @@ function renderInsights() {
       ? `${fmtInt(totals.delivered)} of ${fmtInt(totals.dictations)} inserted`
       : `in ${plural(totals.dictations || 0, 'dictation')}`, 'insightWordsValue');
   addStat('Time saved', timedCount ? fmtShortDuration(pace.time_saved_seconds) : '—', '',
-    timedCount ? `vs. typing at ${pace.typing_wpm || 40} wpm` : 'Needs timed dictations', 'insightSavedValue');
+    timedCount
+      ? (pace.typing_wpm_source === 'test'
+        ? `vs. your ${pace.typing_wpm || 40} wpm typing`
+        : `vs. typing at ${pace.typing_wpm || 40} wpm`)
+      : 'Needs timed dictations', 'insightSavedValue');
   const streak = Number(activity.streak_days) || 0;
   addStat('Day streak', `${fmtInt(streak)} ${streak === 1 ? 'day' : 'days'}`, '',
     `Best ${fmtInt(activity.longest_streak || 0)} · ${plural(activity.active_days || 0, 'active day')}`, 'insightStreakValue');
   body.appendChild(stats);
+
+  // Typing baseline from the fair speed test (always shown, even without history).
+  renderSpeedCard(body);
 
   // Weekly recap and 8-week trends.
   const trends = data.trends || {};
@@ -952,6 +977,83 @@ function renderInsights() {
 
   body.appendChild(el('p', 'hint insights-note',
     'Insights use only your saved history on this PC. Word counts are estimates. The talk profile uses simple rules, not an AI model, and its word lists are tuned for English.'));
+}
+
+function renderSpeedCard(body) {
+  const state = ui.state;
+  if (!state || !body) return;
+  const cfg = state.config || {};
+  const record = cfg.speed_test && typeof cfg.speed_test === 'object' ? cfg.speed_test : null;
+  const typing = record && record.typing ? record.typing : null;
+  const voice = record && record.voice ? record.voice : null;
+  const pace = state.insights && state.insights.pace ? state.insights.pace : null;
+  const card = el('div', 'card speed-card');
+  card.id = 'speedCard';
+  const head = el('div', 'card-head');
+  head.appendChild(el('div', 'card-title', 'Typing vs. FreeFlow'));
+  head.appendChild(el('span', 'chip accent', 'Fair speed test'));
+  card.appendChild(head);
+  card.appendChild(el('p', 'hint',
+    'Type one passage, then say the same passage with FreeFlow. Both rounds use the same words and the same scoring. Use your real typing speed instead of the average 40 wpm for Time saved.'));
+  const grid = el('div', 'speed-card-grid');
+  const addMetric = (label, value, unit, hint, valueId) => {
+    const box = el('div', 'speed-metric');
+    box.appendChild(el('span', '', label));
+    const strong = el('strong');
+    const valueEl = el('span', '', value);
+    valueEl.id = valueId;
+    strong.appendChild(valueEl);
+    if (unit) strong.appendChild(el('small', '', unit));
+    box.appendChild(strong);
+    box.appendChild(el('div', 'hint', hint));
+    grid.appendChild(box);
+  };
+  let typingHint = 'Not tested yet. Insights uses the default 40 wpm.';
+  if (typing) {
+    const testedDay = new Date((Number(record.taken_at) || 0) * 1000).toISOString().slice(0, 10);
+    typingHint = `${fmtPercent(typing.accuracy)} accuracy · tested ${dateLabel(testedDay)}`;
+  }
+  addMetric('Your typing speed', typing ? String(typing.wpm) : '—', typing ? 'wpm' : '', typingHint, 'speedTypingValue');
+  let voiceHint = 'Not tested yet.';
+  if (voice) voiceHint = `${fmtPercent(voice.accuracy)} accuracy · ${fmtSeconds(voice.ms)} speaking`;
+  else if (pace && pace.avg_wpm) voiceHint = `Not tested yet. Your recent average dictation pace is ${pace.avg_wpm} wpm.`;
+  addMetric('Your FreeFlow voice', voice ? String(voice.wpm) : '—', voice ? 'wpm' : '', voiceHint, 'speedVoiceValue');
+  card.appendChild(grid);
+
+  const baseline = el('p', 'speed-baseline');
+  baseline.id = 'speedBaselineText';
+  const usingTest = Number(cfg.typing_wpm) > 0;
+  if (usingTest) {
+    baseline.textContent = `Time saved uses your tested typing speed of ${Number(cfg.typing_wpm)} wpm instead of the default 40 wpm.`;
+  } else if (typing) {
+    baseline.textContent = `Time saved uses the default 40 wpm. Your tested typing speed (${typing.wpm} wpm) is saved and ready to use.`;
+  } else {
+    baseline.textContent = 'Time saved uses the default 40 wpm typing average.';
+  }
+  card.appendChild(baseline);
+
+  const actions = el('div', 'speed-card-actions');
+  const testBtn = el('button', 'btn primary small', typing ? 'Test again' : 'Test my speed');
+  testBtn.type = 'button';
+  testBtn.id = 'speedStartBtn';
+  testBtn.addEventListener('click', () => startSpeedTest());
+  actions.appendChild(testBtn);
+  if (typing && usingTest) {
+    const defaultBtn = el('button', 'btn ghost small', 'Use default 40 wpm');
+    defaultBtn.type = 'button';
+    defaultBtn.id = 'speedDefaultBtn';
+    defaultBtn.addEventListener('click', () => setTypingBaseline(0, 'Time saved will use the default 40 wpm.'));
+    actions.appendChild(defaultBtn);
+  }
+  if (typing && !usingTest) {
+    const useBtn = el('button', 'btn ghost small', `Use my tested ${typing.wpm} wpm`);
+    useBtn.type = 'button';
+    useBtn.id = 'speedUseTestBtn';
+    useBtn.addEventListener('click', () => setTypingBaseline(typing.wpm, `Time saved will use your tested ${typing.wpm} wpm.`));
+    actions.appendChild(useBtn);
+  }
+  card.appendChild(actions);
+  body.appendChild(card);
 }
 
 /* --------------------------------- history --------------------------------- */
@@ -2076,6 +2178,7 @@ function bindSettings() {
       showToast(errText(err), 'error');
     }
   });
+  $('#openSpeedTest').addEventListener('click', () => startSpeedTest());
   $('#refreshDevices').addEventListener('click', () => refreshDevices(true));
   $('#openDataFolder').addEventListener('click', async () => {
     try {
@@ -2208,10 +2311,12 @@ function renderOnboarding(state) {
     $('#stepKeys').className = 'onboarding-step';
     $('#practiceResult').textContent = 'Click Start practice, then speak. FreeFlow hides this window and inserts into the app behind it.';
     $('#stepPractice').className = 'onboarding-step';
+    populateProfileInputs(cfg);
   }
   const keysWrap = $('#hotkeyTestKeys');
   keysWrap.textContent = '';
   appendKeycaps(keysWrap, combo);
+  renderSpeedStep(cfg);
 }
 
 function bindOnboarding() {
@@ -2255,16 +2360,19 @@ function bindOnboarding() {
       $('#practiceResult').textContent = errText(err);
     }
   });
-  const finish = async () => {
+  const finish = async (message) => {
     if (!ui.state || !ui.state.config) return;
     try {
-      await saveConfigFor('settings', { ...ui.state.config, onboarding_done: true }, 'Setup guide closed. You can open it again in Settings.');
+      // Save the profile answers with the guide state. Unsaved Settings edits stay as they are.
+      const profile = readProfileInputs();
+      await saveConfigQuietly({ ...ui.state.config, profile, onboarding_done: true }, message);
     } catch (err) {
       showToast(errText(err), 'error');
     }
   };
-  $('#onboardingSkip').addEventListener('click', finish);
-  $('#onboardingDone').addEventListener('click', finish);
+  $('#onboardingSkip').addEventListener('click', () => finish('Guide closed. You can open it again in Settings.'));
+  $('#onboardingDone').addEventListener('click', () => finish('Profile saved. You can open the guide again in Settings.'));
+  $('#startSpeedTest').addEventListener('click', () => startSpeedTest());
   document.addEventListener('keydown', (event) => {
     if (!ui.onboarding.visible || ui.capture) return;
     const tag = (event.target && event.target.tagName || '').toLowerCase();
@@ -2298,6 +2406,674 @@ function bindOnboarding() {
   });
 }
 
+/* --------------------------- profile & speed test --------------------------- */
+
+const PROFILE_USE_CASES = ['messages', 'documents', 'code', 'mixed'];
+const PROFILE_TYPING_LEVELS = ['unsure', 'slow', 'average', 'fast'];
+const PROFILE_USE_CASE_LABELS = {
+  messages: 'Messages and email',
+  documents: 'Documents and notes',
+  code: 'Code and technical notes',
+  mixed: 'A mix of everything',
+};
+const SPEED_TITLES = {
+  intro: 'Type it. Then say it. Compare.',
+  type: 'Round 1: type the passage',
+  speak: 'Round 2: say the passage',
+  result: 'Your speed test results',
+};
+
+// Mirrors freeflow.speedtest.words_for_scoring so the live counter and the auto-finish
+// match the final scoring. The backend score is the one that counts.
+function tokensForScoring(text) {
+  const cleaned = String(text || '').replace(/’/g, "'").toLowerCase();
+  return cleaned.match(/[^\W_]+(?:'[^\W_]+)*/g) || [];
+}
+
+function fmtTimes(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) return '—';
+  return (Math.round(n * 10) / 10) + '×';
+}
+
+function fmtSeconds(ms) {
+  return (Math.max(0, Number(ms) || 0) / 1000).toFixed(1) + ' s';
+}
+
+function populateProfileInputs(cfg) {
+  const profile = (cfg && cfg.profile) || {};
+  const name = $('#profileName');
+  if (name) name.value = profile.name || '';
+  const use = $('#profileUseCase');
+  if (use) use.value = PROFILE_USE_CASES.includes(profile.use_case) ? profile.use_case : 'mixed';
+  const level = $('#profileTyping');
+  if (level) level.value = PROFILE_TYPING_LEVELS.includes(profile.typing_level) ? profile.typing_level : 'unsure';
+}
+
+function readProfileInputs() {
+  const nameInput = $('#profileName');
+  const name = String(nameInput ? nameInput.value : '').trim().replace(/\s+/g, ' ').slice(0, 40);
+  const useSelect = $('#profileUseCase');
+  const useCase = useSelect && PROFILE_USE_CASES.includes(useSelect.value) ? useSelect.value : 'mixed';
+  const levelSelect = $('#profileTyping');
+  const level = levelSelect && PROFILE_TYPING_LEVELS.includes(levelSelect.value) ? levelSelect.value : 'unsure';
+  return { name, use_case: useCase, typing_level: level, updated_at: Math.floor(Date.now() / 1000) };
+}
+
+function renderSettingsInfo(cfg) {
+  const profileText = $('#profileSettingText');
+  if (profileText) {
+    const profile = (cfg && cfg.profile) || {};
+    const useCase = PROFILE_USE_CASE_LABELS[profile.use_case] || PROFILE_USE_CASE_LABELS.mixed;
+    if (profile.name || (profile.use_case && profile.use_case !== 'mixed')) {
+      profileText.textContent = `${profile.name || 'No name'} · ${useCase}`;
+    } else {
+      profileText.textContent = 'No profile yet. Open the Setup guide to add your name and main use.';
+    }
+  }
+  const speedText = $('#speedSettingText');
+  const openBtn = $('#openSpeedTest');
+  if (!speedText) return;
+  const record = cfg && cfg.speed_test && typeof cfg.speed_test === 'object' ? cfg.speed_test : null;
+  const typing = record && record.typing ? record.typing : null;
+  const usingTest = Number(cfg && cfg.typing_wpm) > 0;
+  if (usingTest) {
+    const voice = record && record.voice ? ` Voice: ${record.voice.wpm} wpm.` : '';
+    speedText.textContent = `Using your tested typing speed of ${Number(cfg.typing_wpm)} wpm for Time saved.${voice}`;
+  } else if (typing) {
+    speedText.textContent = `Using the default 40 wpm for Time saved. Your test result (${typing.wpm} wpm) is saved.`;
+  } else {
+    speedText.textContent = 'Using the default 40 wpm for Time saved. Take the test to use your own typing speed.';
+  }
+  if (openBtn) openBtn.textContent = typing ? 'Test again' : 'Test my speed';
+}
+
+function speedTestSummary(record, cfg) {
+  if (!record || !record.typing) {
+    return 'We say FreeFlow saves you time. Type a passage, then say the same passage with FreeFlow. Fair rules: same words, same scoring, no paste.';
+  }
+  const typing = record.typing;
+  const voice = record.voice;
+  const usingTest = Number(cfg && cfg.typing_wpm) > 0;
+  let text = `Your test: you type at ${typing.wpm} wpm`;
+  if (voice) {
+    const speedup = Number(record.speedup) || Math.round((voice.wpm / typing.wpm) * 100) / 100;
+    if (speedup >= 1.05) text += ` and speak at ${voice.wpm} wpm with FreeFlow (${fmtTimes(speedup)} faster)`;
+    else if (speedup > 0.95) text += ` and speak at ${voice.wpm} wpm with FreeFlow (about the same speed)`;
+    else text += ` and speak at ${voice.wpm} wpm with FreeFlow (typing was faster on this passage)`;
+  } else {
+    text += '. The dictation round was skipped';
+  }
+  text += usingTest ? '. Insights uses your typing speed for Time saved.' : '. Insights uses the default 40 wpm for Time saved.';
+  return text;
+}
+
+function renderSpeedStep(cfg) {
+  const result = $('#speedTestResult');
+  const step = $('#stepSpeed');
+  const btn = $('#startSpeedTest');
+  if (!result || !step || !btn) return;
+  const record = cfg && cfg.speed_test && typeof cfg.speed_test === 'object' ? cfg.speed_test : null;
+  const hasTest = Boolean(record && record.typing);
+  result.textContent = speedTestSummary(record, cfg);
+  step.className = 'onboarding-step' + (hasTest ? ' ok' : '');
+  btn.textContent = hasTest ? 'Test again' : 'Start the test';
+}
+
+async function saveConfigQuietly(newConfig, successMessage) {
+  const res = await api.updateConfig(newConfig);
+  if (!res || !res.ok) {
+    showToast((res && res.error) || 'Could not save.', 'error');
+    return false;
+  }
+  const cfg = res.config || newConfig;
+  if (ui.state) ui.state.config = cfg;
+  ui.configSerialized = JSON.stringify(cfg);
+  renderChrome();
+  if (ui.view === 'insights' && ui.state && ui.state.insights) renderInsights();
+  if (successMessage) showToast(successMessage);
+  return true;
+}
+
+async function saveProfileFromOnboarding() {
+  if (!ui.state || !ui.state.config || !ui.onboarding.visible) return true;
+  const current = ui.state.config.profile || {};
+  const profile = readProfileInputs();
+  if (profile.name === (current.name || '') && profile.use_case === (current.use_case || 'mixed')
+    && profile.typing_level === (current.typing_level || 'unsure')) return true;
+  try {
+    return await saveConfigQuietly({ ...ui.state.config, profile });
+  } catch (err) {
+    showToast(errText(err), 'error');
+    return false;
+  }
+}
+
+async function setTypingBaseline(typingWpm, message) {
+  if (!ui.state || !ui.state.config) return;
+  try {
+    const value = Number(typingWpm) > 0 ? Math.round(Number(typingWpm)) : 0;
+    await saveConfigQuietly({ ...ui.state.config, typing_wpm: value }, message);
+  } catch (err) {
+    showToast(errText(err), 'error');
+  }
+}
+
+function resetSpeedRun() {
+  const info = ui.speed.info;
+  stopTypeTimer();
+  if (ui.speed.pasteTimer) clearTimeout(ui.speed.pasteTimer);
+  ui.speed = {
+    info, open: false, phase: 'idle', passage: null, passageId: '',
+    typedText: '', typedMs: 0, typedScore: null,
+    typeStartedAt: 0, typeDone: false, typeTimer: null, pasteTimer: null,
+    speakActive: false, speakBusy: false, speakSeq: 0, speakErrorSeq: 0,
+    speakPendingError: '', saving: false, record: null,
+  };
+}
+
+async function loadSpeedInfo() {
+  if (ui.speed.info) return ui.speed.info;
+  try {
+    const res = await api.speedTestInfo();
+    if (!res || !res.ok || !Array.isArray(res.passages) || !res.passages.length) {
+      showToast((res && res.error) || 'Could not load the speed test.', 'error');
+      return null;
+    }
+    ui.speed.info = res;
+    return res;
+  } catch (err) {
+    showToast(errText(err), 'error');
+    return null;
+  }
+}
+
+function nextSpeedPassageId(passages, lastId) {
+  const ids = (passages || []).map((p) => p.id);
+  const index = ids.indexOf(String(lastId || ''));
+  if (index >= 0) return ids[(index + 1) % ids.length];
+  return ids[0] || '';
+}
+
+function setSpeedScreen(phase) {
+  ui.speed.phase = phase;
+  $('#speedTitle').textContent = SPEED_TITLES[phase] || SPEED_TITLES.intro;
+  const screens = { intro: '#speedIntro', type: '#speedTypeScreen', speak: '#speedSpeakScreen', result: '#speedResultScreen' };
+  Object.entries(screens).forEach(([key, sel]) => {
+    const node = $(sel);
+    if (node) node.hidden = key !== phase;
+  });
+  const modal = $('.speed-modal');
+  if (modal) modal.scrollTop = 0;
+}
+
+function stopTypeTimer() {
+  if (ui.speed && ui.speed.typeTimer) {
+    clearInterval(ui.speed.typeTimer);
+    ui.speed.typeTimer = null;
+  }
+}
+
+function startTypeTimer() {
+  stopTypeTimer();
+  ui.speed.typeTimer = setInterval(updateTypeLive, 100);
+}
+
+function setTypeError(text) {
+  const node = $('#speedTypeError');
+  if (node) node.textContent = text || '';
+}
+
+function setSpeakError(text) {
+  const node = $('#speedSpeakError');
+  if (node) node.textContent = text || '';
+}
+
+function setSpeakStatus(text, stateName = 'ready') {
+  const node = $('#speedSpeakStatus');
+  if (!node) return;
+  node.textContent = text;
+  node.dataset.state = stateName;
+}
+
+function showPasteNote() {
+  const note = $('#speedPasteNote');
+  if (!note) return;
+  note.hidden = false;
+  if (ui.speed.pasteTimer) clearTimeout(ui.speed.pasteTimer);
+  ui.speed.pasteTimer = setTimeout(() => {
+    ui.speed.pasteTimer = null;
+    note.hidden = true;
+  }, 3500);
+}
+
+function blockSpeedPaste(event) {
+  if (!event || !ui.speed.open) return;
+  event.preventDefault();
+  showPasteNote();
+}
+
+async function startSpeedTest() {
+  if (ui.speed.open) return;
+  const info = await loadSpeedInfo();
+  if (!info) return;
+  if (ui.onboarding.visible) {
+    const profileSaved = await saveProfileFromOnboarding();
+    if (!profileSaved) return;
+  }
+  const cfg = (ui.state && ui.state.config) || {};
+  const lastId = (cfg.speed_test && cfg.speed_test.passage_id) || '';
+  const passageId = nextSpeedPassageId(info.passages, lastId);
+  const passage = info.passages.find((p) => p.id === passageId) || info.passages[0];
+  resetSpeedRun();
+  ui.speed.open = true;
+  ui.speed.passage = passage;
+  ui.speed.passageId = passage.id;
+  $('#speedModal').classList.remove('hidden');
+  setTypeError('');
+  setSpeakError('');
+  setSpeedScreen('intro');
+  $('#speedStartType').focus();
+}
+
+function closeSpeedTest() {
+  const speed = ui.speed;
+  if (!speed.open) return;
+  stopTypeTimer();
+  if (speed.pasteTimer) {
+    clearTimeout(speed.pasteTimer);
+    speed.pasteTimer = null;
+  }
+  if (speed.phase === 'speak') {
+    if (ui.state && ui.state.engineState && ui.state.engineState !== 'idle') {
+      api.action('cancel').catch(() => {});
+    }
+    api.speedTestPhase('idle').catch(() => {});
+  }
+  speed.open = false;
+  speed.phase = 'idle';
+  speed.speakActive = false;
+  speed.speakBusy = false;
+  const modal = $('#speedModal');
+  if (modal) modal.classList.add('hidden');
+  renderChrome();
+}
+
+function updateTypeLive() {
+  const speed = ui.speed;
+  if (!speed.open || speed.phase !== 'type' || !speed.passage) return;
+  const input = $('#speedTypeInput');
+  const words = tokensForScoring(input ? input.value : '');
+  const total = tokensForScoring(speed.passage.text).length;
+  $('#speedTypeWords').textContent = `${words.length} / ${total}`;
+  if (!speed.typeStartedAt) {
+    $('#speedTypeTime').textContent = '0.0 s';
+    $('#speedTypeLiveWpm').textContent = '—';
+    return;
+  }
+  const elapsed = Math.max(0, (performance.now() - speed.typeStartedAt) / 1000);
+  $('#speedTypeTime').textContent = `${elapsed.toFixed(1)} s`;
+  $('#speedTypeLiveWpm').textContent = elapsed >= 1 && words.length ? String(Math.round(words.length * 60 / elapsed)) : '—';
+}
+
+function beginTypeRound() {
+  const speed = ui.speed;
+  if (!speed.open || !speed.passage) return;
+  speed.typedText = '';
+  speed.typedMs = 0;
+  speed.typedScore = null;
+  speed.typeStartedAt = 0;
+  speed.typeDone = false;
+  setSpeedScreen('type');
+  $('#speedTypePassage').textContent = speed.passage.text;
+  const input = $('#speedTypeInput');
+  input.value = '';
+  input.readOnly = false;
+  setTypeError('');
+  $('#speedPasteNote').hidden = true;
+  startTypeTimer();
+  updateTypeLive();
+  requestAnimationFrame(() => input.focus());
+}
+
+function onSpeedTypeInput() {
+  const speed = ui.speed;
+  if (!speed.open || speed.phase !== 'type' || speed.typeDone || speed.saving) return;
+  const value = $('#speedTypeInput').value;
+  if (!speed.passage) return;
+  if (!speed.typeStartedAt && value.trim()) speed.typeStartedAt = performance.now();
+  updateTypeLive();
+  if (!speed.typeStartedAt) return;
+  // Finish when every passage word is typed. Capitals and punctuation do not count.
+  if (tokensForScoring(value).join(' ') === tokensForScoring(speed.passage.text).join(' ')) finishTyping();
+}
+
+async function finishTyping() {
+  const speed = ui.speed;
+  if (!speed.open || speed.phase !== 'type' || speed.typeDone || speed.saving) return;
+  const value = $('#speedTypeInput').value;
+  if (!value.trim()) {
+    setTypeError('Type the passage first.');
+    return;
+  }
+  if (!speed.typeStartedAt) return;
+  speed.typeDone = true;
+  speed.saving = true;
+  stopTypeTimer();
+  setTypeError('');
+  try {
+    const res = await api.speedTestScore({
+      passage_id: speed.passageId,
+      typed_text: value,
+      typed_ms: Math.round(performance.now() - speed.typeStartedAt),
+    });
+    speed.saving = false;
+    if (!speed.open || speed.phase !== 'type') return;
+    if (!res || !res.ok) {
+      speed.typeDone = false;
+      startTypeTimer();
+      setTypeError((res && res.error) || 'Could not score the typing round.');
+      return;
+    }
+    const typing = res.typing || {};
+    if (!typing.valid) {
+      speed.typeDone = false;
+      startTypeTimer();
+      setTypeError(typing.error || 'The typing round did not count. Fix the text and finish again.');
+      return;
+    }
+    speed.typedText = value;
+    speed.typedMs = Number(typing.ms) || 0;
+    speed.typedScore = typing;
+    showSpeakRound();
+  } catch (err) {
+    speed.saving = false;
+    speed.typeDone = false;
+    startTypeTimer();
+    setTypeError(errText(err));
+  }
+}
+
+function showSpeakRound() {
+  const speed = ui.speed;
+  setSpeedScreen('speak');
+  $('#speedSpeakPassage').textContent = speed.passage.text;
+  const typed = speed.typedScore || {};
+  $('#speedTypedChip').textContent = `Typed: ${typed.wpm} wpm net · ${fmtPercent(typed.accuracy)} accuracy`;
+  const keys = $('#speedSpeakKeys');
+  keys.textContent = '';
+  keys.appendChild(el('span', 'hint', 'Your push-to-talk keys:'));
+  appendKeycaps(keys, ((ui.state && ui.state.config && ui.state.config.hotkey) || 'ctrl+alt'));
+  const input = $('#speedSpeakInput');
+  input.value = '';
+  input.readOnly = false;
+  setSpeakError('');
+  speed.speakSeq = Number(ui.state && ui.state.resultSeq) || 0;
+  speed.speakErrorSeq = Number(ui.state && ui.state.errorSeq) || 0;
+  speed.speakPendingError = '';
+  speed.speakActive = true;
+  speed.speakBusy = false;
+  speed.saving = false;
+  speed.record = null;
+  $('#speedSpeakRetry').hidden = true;
+  $('#speedTypingOnly').disabled = false;
+  setSpeakStatus('Hold your push-to-talk keys and read the passage aloud. Release the keys when you finish.', 'ready');
+  api.speedTestPhase('dictating').catch(() => {});
+  requestAnimationFrame(() => input.focus());
+}
+
+function retrySpeakRound() {
+  const speed = ui.speed;
+  if (!speed.open || speed.phase !== 'speak') return;
+  const input = $('#speedSpeakInput');
+  input.readOnly = false;
+  input.value = '';
+  setSpeakError('');
+  speed.speakSeq = Number(ui.state && ui.state.resultSeq) || 0;
+  speed.speakErrorSeq = Number(ui.state && ui.state.errorSeq) || 0;
+  speed.speakPendingError = '';
+  speed.speakActive = true;
+  speed.speakBusy = false;
+  speed.saving = false;
+  $('#speedSpeakRetry').hidden = true;
+  $('#speedTypingOnly').disabled = false;
+  setSpeakStatus('Hold your push-to-talk keys and read the passage aloud. Release the keys when you finish.', 'ready');
+  api.speedTestPhase('dictating').catch(() => {});
+  requestAnimationFrame(() => input.focus());
+}
+
+function failSpeakRound(message) {
+  const speed = ui.speed;
+  speed.speakActive = false;
+  speed.speakBusy = false;
+  const input = $('#speedSpeakInput');
+  if (input) input.readOnly = false;
+  if (message) setSpeakError(message);
+  setSpeakStatus('The dictation round did not count. Try again, or use the typing result only.', 'error');
+  const retry = $('#speedSpeakRetry');
+  if (retry) retry.hidden = false;
+}
+
+function handleSpeedDictationState(snapshot) {
+  const speed = ui.speed;
+  if (!snapshot || !speed.open || speed.phase !== 'speak' || !speed.speakActive) return;
+  const engine = snapshot.engineState || 'idle';
+  const input = $('#speedSpeakInput');
+  if (input) input.readOnly = engine === 'recording' || engine === 'committing';
+  if (engine === 'recording') {
+    setSpeakStatus(snapshot.paused
+      ? 'Recording is paused. Resume it, or release the keys to finish.'
+      : 'Listening… Read the passage aloud.', 'live');
+  } else if (engine === 'committing') {
+    setSpeakStatus('Turning speech into text…', 'live');
+  } else if (engine === 'inserting') {
+    setSpeakStatus('Inserting the text…', 'live');
+  } else if (engine === 'idle' && !speed.speakBusy) {
+    setSpeakStatus('Hold your push-to-talk keys and read the passage aloud. Release the keys when you finish.', 'ready');
+  }
+  const errSeq = Number(snapshot.errorSeq) || 0;
+  if (errSeq !== speed.speakErrorSeq) {
+    speed.speakErrorSeq = errSeq;
+    speed.speakPendingError = (snapshot.lastError && snapshot.lastError.message) || 'Dictation did not work.';
+  }
+  const seq = Number(snapshot.resultSeq) || 0;
+  if (engine === 'idle' && seq !== speed.speakSeq && snapshot.lastResult && !speed.speakBusy && !speed.saving) {
+    speed.speakSeq = seq;
+    speed.speakPendingError = '';
+    speed.speakBusy = true;
+    const text = String(snapshot.lastResult.text || '');
+    if (input) {
+      input.readOnly = false;
+      input.value = text;
+    }
+    evaluateSpeakResult(snapshot.lastResult);
+    return;
+  }
+  if (engine === 'idle' && speed.speakPendingError && !speed.speakBusy && !speed.saving) {
+    const message = speed.speakPendingError;
+    speed.speakPendingError = '';
+    failSpeakRound(message);
+  }
+}
+
+async function evaluateSpeakResult(result) {
+  const speed = ui.speed;
+  const text = String((result && result.text) || '');
+  const durationMs = Number(result && result.duration_ms) || 0;
+  const insertMs = Number(result && result.latency_ms) || 0;
+  if (!text.trim()) {
+    const reason = result && result.ok === false && result.message
+      ? String(result.message)
+      : 'No text was captured. Try the dictation round again.';
+    failSpeakRound(reason);
+    return;
+  }
+  setSpeakStatus(`Heard ${tokensForScoring(text).length} words in ${fmtSeconds(durationMs)}. Scoring…`, 'live');
+  try {
+    const res = await api.speedTestScore({
+      passage_id: speed.passageId,
+      typed_text: speed.typedText,
+      typed_ms: speed.typedMs,
+      spoken_text: text,
+      spoken_ms: durationMs,
+      insert_ms: insertMs,
+    });
+    if (!speed.open || speed.phase !== 'speak') return;
+    if (!res || !res.ok) {
+      failSpeakRound((res && res.error) || 'Could not score the dictation round.');
+      return;
+    }
+    const voice = res.voice || {};
+    if (!voice.valid) {
+      failSpeakRound(voice.error || 'The dictation round did not match the passage closely enough. Try again.');
+      return;
+    }
+    await saveSpeedResult(text, durationMs, insertMs);
+  } catch (err) {
+    if (speed.open && speed.phase === 'speak') failSpeakRound(errText(err));
+  }
+}
+
+async function saveSpeedResult(spokenText, spokenMs, insertMs) {
+  const speed = ui.speed;
+  const withVoice = spokenText !== undefined && spokenText !== null;
+  speed.saving = true;
+  if (withVoice) $('#speedSpeakRetry').hidden = true;
+  const payload = { passage_id: speed.passageId, typed_text: speed.typedText, typed_ms: speed.typedMs };
+  if (withVoice) {
+    payload.spoken_text = spokenText;
+    payload.spoken_ms = spokenMs;
+    payload.insert_ms = insertMs;
+  }
+  try {
+    const res = await api.speedTestSave(payload);
+    speed.saving = false;
+    if (!res || !res.ok) {
+      const message = (res && res.error) || 'Could not save the speed test result.';
+      if (speed.open && speed.phase === 'speak') {
+        if (withVoice) failSpeakRound(message);
+        else {
+          showToast(message, 'error');
+          retrySpeakRound();
+        }
+      }
+      return false;
+    }
+    if (res.config) {
+      if (ui.state) ui.state.config = res.config;
+      ui.configSerialized = JSON.stringify(res.config);
+    }
+    speed.record = res.speed_test || null;
+    speed.speakActive = false;
+    speed.speakBusy = false;
+    speed.saving = false;
+    api.speedTestPhase('idle').catch(() => {});
+    showSpeedResult(speed.record);
+    return true;
+  } catch (err) {
+    speed.saving = false;
+    if (speed.open && speed.phase === 'speak') {
+      if (withVoice) failSpeakRound(errText(err));
+      else {
+        showToast(errText(err), 'error');
+        retrySpeakRound();
+      }
+    }
+    return false;
+  }
+}
+
+async function useTypingOnly() {
+  const speed = ui.speed;
+  if (!speed.open || speed.phase !== 'speak' || speed.saving) return;
+  speed.speakActive = false;
+  speed.speakBusy = true;
+  speed.speakPendingError = '';
+  const retry = $('#speedSpeakRetry');
+  if (retry) retry.hidden = true;
+  const onlyBtn = $('#speedTypingOnly');
+  if (onlyBtn) onlyBtn.disabled = true;
+  if (ui.state && ui.state.engineState && ui.state.engineState !== 'idle') {
+    api.action('cancel').catch(() => {});
+  }
+  await saveSpeedResult();
+}
+
+function showSpeedResult(record) {
+  const speed = ui.speed;
+  const typing = (record && record.typing) || speed.typedScore || {};
+  const voice = record && record.voice ? record.voice : null;
+  setSpeedScreen('result');
+  setSpeakError('');
+  $('#speedTypingBig').textContent = typing.wpm !== undefined ? String(typing.wpm) : '—';
+  $('#speedTypingMeta').textContent = `${fmtPercent(typing.accuracy)} accuracy · ${typing.correct_words} of ${typing.total_words} words · ${fmtSeconds(typing.ms)} typing`;
+  const voiceCard = $('#speedVoiceCard');
+  if (voice) {
+    voiceCard.classList.remove('muted');
+    $('#speedVoiceBig').textContent = String(voice.wpm);
+    $('#speedVoiceMeta').textContent = `${fmtPercent(voice.accuracy)} accuracy · ${voice.correct_words} of ${voice.total_words} words · ${fmtSeconds(voice.ms)} speaking + ${fmtSeconds(voice.insert_ms)} insert`;
+    const speedup = Number(record.speedup) || Math.round((voice.wpm / typing.wpm) * 100) / 100;
+    if (speedup >= 1.05) {
+      $('#speedVerdict').textContent = `FreeFlow is ${fmtTimes(speedup)} faster than your typing.`;
+    } else if (speedup > 0.95) {
+      $('#speedVerdict').textContent = 'On this passage, typing and FreeFlow are about the same speed.';
+    } else {
+      $('#speedVerdict').textContent = `On this passage, typing was ${fmtTimes(1 / speedup)} faster than FreeFlow.`;
+    }
+    $('#speedVerdictSub').textContent = `You type at ${typing.wpm} wpm net. With FreeFlow you speak at ${voice.wpm} wpm net.`;
+    const typingSeconds = (Number(typing.ms) || 0) / 1000;
+    const dictationSeconds = ((Number(voice.ms) || 0) + (Number(voice.insert_ms) || 0)) / 1000;
+    const saved = Number(record.time_saved_seconds) || 0;
+    $('#speedSavedLine').textContent = saved > 0
+      ? `Time saved on this passage: ${saved.toFixed(1)} s. Typing took ${typingSeconds.toFixed(1)} s; speaking and insert took ${dictationSeconds.toFixed(1)} s.`
+      : `No time saved on this passage. Typing took ${typingSeconds.toFixed(1)} s; speaking and insert took ${dictationSeconds.toFixed(1)} s.`;
+  } else {
+    voiceCard.classList.add('muted');
+    $('#speedVoiceBig').textContent = '—';
+    $('#speedVoiceMeta').textContent = 'Dictation round skipped.';
+    $('#speedVerdict').textContent = `You type at ${typing.wpm} wpm net.`;
+    $('#speedVerdictSub').textContent = 'Typing result saved. Run the dictation round to compare your voice.';
+    $('#speedSavedLine').textContent = `Typing took ${((Number(typing.ms) || 0) / 1000).toFixed(1)} s.`;
+  }
+  $('#speedBaselineNote').textContent = `Insights → Time saved now uses your typing speed of ${typing.wpm} wpm from this test instead of the default 40 wpm.`;
+  renderChrome();
+  $('#speedDone').focus();
+}
+
+function bindSpeedTest() {
+  const typeInput = $('#speedTypeInput');
+  if (!typeInput) return;
+  typeInput.addEventListener('input', onSpeedTypeInput);
+  typeInput.addEventListener('paste', blockSpeedPaste);
+  typeInput.addEventListener('drop', blockSpeedPaste);
+  $('#speedPasteNote').hidden = true;
+  $('#speedStartType').addEventListener('click', beginTypeRound);
+  $('#speedIntroCancel').addEventListener('click', closeSpeedTest);
+  $('#speedClose').addEventListener('click', closeSpeedTest);
+  $('#speedTypeBack').addEventListener('click', () => {
+    if (!ui.speed.open || ui.speed.saving) return;
+    stopTypeTimer();
+    setTypeError('');
+    setSpeedScreen('intro');
+  });
+  $('#speedTypeFinish').addEventListener('click', () => finishTyping());
+  $('#speedSpeakRetry').addEventListener('click', retrySpeakRound);
+  $('#speedSpeakCancel').addEventListener('click', closeSpeedTest);
+  $('#speedTypingOnly').addEventListener('click', useTypingOnly);
+  $('#speedDone').addEventListener('click', closeSpeedTest);
+  $('#speedAgain').addEventListener('click', async () => {
+    closeSpeedTest();
+    await startSpeedTest();
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || !ui.speed.open || ui.capture) return;
+    // In the typing and speaking rounds, Esc belongs to the test or to the dictation cancel key.
+    if (ui.speed.phase === 'type' || ui.speed.phase === 'speak') return;
+    event.preventDefault();
+    closeSpeedTest();
+  });
+}
+
 /* ---------------------------------- init ---------------------------------- */
 
 async function init() {
@@ -2308,6 +3084,7 @@ async function init() {
   bindSnippets();
   bindShortcuts();
   bindSettings();
+  bindSpeedTest();
   populateStaticSelects();
   api.onState(applyState);
   if (typeof api.onStartAtLoginChanged === 'function') {

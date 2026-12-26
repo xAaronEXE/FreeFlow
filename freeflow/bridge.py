@@ -374,7 +374,73 @@ class Bridge:
     def _cmd_insights_get(self, args) -> dict:
         from .insights import build_insights
 
-        return build_insights(self.history.recent(5000), dictionary=self.config.dictionary)
+        cfg = self.config
+        test = cfg.speed_test if isinstance(cfg.speed_test, dict) else {}
+        return build_insights(
+            self.history.recent(5000), dictionary=cfg.dictionary,
+            typing_wpm=cfg.typing_wpm, typing_test_at=int(test.get("taken_at") or 0),
+        )
+
+    def _cmd_speedtest_info(self, args) -> dict:
+        from .insights import TYPING_WPM
+        from .speedtest import (
+            MAX_TYPING_WPM, MAX_VOICE_WPM, MIN_ACCURACY, MIN_TYPING_MS, MIN_VOICE_MS,
+            PASSAGES, TYPING_WPM_MAX, TYPING_WPM_MIN,
+        )
+
+        return {
+            "passages": [dict(p) for p in PASSAGES],
+            "limits": {
+                "min_typing_ms": MIN_TYPING_MS, "max_typing_wpm": MAX_TYPING_WPM,
+                "min_voice_ms": MIN_VOICE_MS, "max_voice_wpm": MAX_VOICE_WPM,
+                "min_accuracy": MIN_ACCURACY, "typing_wpm_min": TYPING_WPM_MIN,
+                "typing_wpm_max": TYPING_WPM_MAX,
+            },
+            "default_typing_wpm": TYPING_WPM,
+        }
+
+    def _cmd_speedtest_score(self, args) -> dict:
+        from .speedtest import evaluate
+
+        return evaluate(
+            passage_id=str(args.get("passage_id") or ""),
+            typed_text=str(args.get("typed_text") or ""),
+            typed_ms=args.get("typed_ms") or 0,
+            spoken_text=args.get("spoken_text"),
+            spoken_ms=args.get("spoken_ms") or 0,
+            insert_ms=args.get("insert_ms") or 0,
+        )
+
+    def _cmd_speedtest_save(self, args) -> dict:
+        import time
+        from .speedtest import build_record
+
+        last = self.config.speed_test if isinstance(self.config.speed_test, dict) else {}
+        record = build_record(
+            passage_id=str(args.get("passage_id") or ""),
+            typed_text=str(args.get("typed_text") or ""),
+            typed_ms=args.get("typed_ms") or 0,
+            spoken_text=args.get("spoken_text"),
+            spoken_ms=args.get("spoken_ms") or 0,
+            insert_ms=args.get("insert_ms") or 0,
+            taken_at=int(time.time()),
+            attempt=int(last.get("attempt") or 0) + 1,
+        )
+        new_cfg = self.config.copy()
+        new_cfg.speed_test = record
+        new_cfg.typing_wpm = int(record["typing"]["wpm"])
+        self._apply_config(new_cfg)
+        return {"speed_test": record, "config": new_cfg.to_dict(), "typing_wpm": new_cfg.typing_wpm}
+
+    def _cmd_speedtest_phase(self, args) -> dict:
+        """Tell the engine when the fair speed test is in its dictation round.
+
+        During that round the next dictation is not saved to History, so test
+        text never changes real pace, streaks or Time saved.
+        """
+        active = str(args.get("phase") or "idle") == "dictating"
+        self.engine.set_suppress_history(active)
+        return {"phase": "dictating" if active else "idle"}
 
     def _cmd_text_insert(self, args) -> dict:
         text = str(args.get("text") or "")

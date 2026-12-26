@@ -95,27 +95,57 @@
             <div class="card-title">Welcome to FreeFlow</div>
             <button class="link-btn" id="onboardingSkip" type="button">Skip</button>
           </div>
-          <p class="hint">Three quick steps to check that dictation works on this PC.</p>
+          <p class="hint">Build your local profile, check that dictation works, and try the fair speed test.</p>
           <div class="onboarding-steps">
-            <div class="onboarding-step" id="stepMic">
+            <div class="onboarding-step profile-step" id="stepProfile">
               <span class="step-num">1</span>
+              <div class="step-copy">
+                <strong>Make it yours</strong>
+                <span class="hint">Your name and what you write most. This builds your local profile and stays on this PC.</span>
+                <div class="profile-grid">
+                  <label class="profile-field" for="profileName"><span>What should FreeFlow call you?</span>
+                    <input type="text" id="profileName" maxlength="40" placeholder="First name (optional)" autocomplete="off" spellcheck="false"></label>
+                  <label class="profile-field" for="profileUseCase"><span>What will you write most?</span>
+                    <select id="profileUseCase">
+                      <option value="messages">Messages and email</option>
+                      <option value="documents">Documents and notes</option>
+                      <option value="code">Code and technical notes</option>
+                      <option value="mixed">A mix of everything</option>
+                    </select></label>
+                  <label class="profile-field" for="profileTyping"><span>How fast do you type?</span>
+                    <select id="profileTyping">
+                      <option value="unsure">Not sure yet</option>
+                      <option value="slow">Slow · under 40 wpm</option>
+                      <option value="average">Average · 40–60 wpm</option>
+                      <option value="fast">Fast · over 60 wpm</option>
+                    </select></label>
+                </div>
+              </div>
+            </div>
+            <div class="onboarding-step" id="stepMic">
+              <span class="step-num">2</span>
               <div class="step-copy"><strong>Check your microphone</strong><span class="hint" id="micTestResult">Speak normally and click Test microphone.</span></div>
               <button class="btn ghost small" id="testMicBtn" type="button">Test microphone</button>
             </div>
             <div class="onboarding-step" id="stepKeys">
-              <span class="step-num">2</span>
+              <span class="step-num">3</span>
               <div class="step-copy"><strong>Try your push-to-talk keys</strong><span class="hint" id="hotkeyTestResult">Hold your push-to-talk keys now.</span></div>
               <span class="step-keys" id="hotkeyTestKeys"></span>
             </div>
             <div class="onboarding-step" id="stepPractice">
-              <span class="step-num">3</span>
+              <span class="step-num">4</span>
               <div class="step-copy"><strong>Say a sentence</strong><span class="hint" id="practiceResult">Click Start practice, then speak. FreeFlow hides this window and inserts into the app behind it.</span></div>
               <button class="btn ghost small" id="practiceBtn" type="button">Start practice</button>
+            </div>
+            <div class="onboarding-step" id="stepSpeed">
+              <span class="step-num">5</span>
+              <div class="step-copy"><strong>Don’t believe us? Test your speed</strong><span class="hint" id="speedTestResult">We say FreeFlow saves you time. Type a passage, then say the same passage with FreeFlow. Fair rules: same words, same scoring, no paste.</span></div>
+              <button class="btn ghost small" id="startSpeedTest" type="button">Start the test</button>
             </div>
           </div>
           <div class="onboarding-foot">
             <button class="btn primary small" id="onboardingDone" type="button">Finish setup</button>
-            <span class="hint">You can run this guide again from Settings.</span>
+            <span class="hint">You can open this guide again from Settings.</span>
           </div>
         </div>
 
@@ -571,6 +601,21 @@
           <div class="divider"></div>
           <div class="about-row">
             <div class="about-text">
+              <strong>Your profile</strong>
+              <span class="hint" id="profileSettingText">No profile yet.</span>
+              <span class="hint">Change your name and main use in the Setup guide below.</span>
+            </div>
+          </div>
+          <div class="about-row">
+            <div class="about-text">
+              <strong>Typing speed baseline</strong>
+              <span class="hint" id="speedSettingText">Time saved uses the default 40 wpm typing speed.</span>
+              <span class="hint">Type one passage, then dictate the same passage. Insights then uses your real typing speed for Time saved.</span>
+            </div>
+            <button class="btn ghost small" id="openSpeedTest" type="button">Test my speed</button>
+          </div>
+          <div class="about-row">
+            <div class="about-text">
               <strong>Updates</strong>
               <span class="hint" id="updateStatus">FreeFlow checks GitHub Releases for a newer version.</span>
               <span class="hint">Stable uses the newest full release. Beta includes pre-releases.</span>
@@ -586,7 +631,7 @@
           <div class="about-row">
             <div class="about-text">
               <strong>Setup guide</strong>
-              <span class="hint">Show the welcome steps on the Dictate view again.</span>
+              <span class="hint">Show the welcome steps, profile questions and speed test on the Dictate view again.</span>
             </div>
             <button class="btn ghost small" id="resetOnboarding" type="button">Show guide again</button>
           </div>
@@ -616,6 +661,87 @@
     <div class="modal-actions">
       <button class="btn ghost" id="captureCancel" type="button">Cancel</button>
       <button class="btn primary" id="captureUse" type="button" disabled>Use shortcut</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop hidden" id="speedModal">
+  <div class="modal speed-modal" role="dialog" aria-modal="true" aria-labelledby="speedTitle">
+    <div class="speed-head">
+      <div>
+        <div class="modal-eyebrow">Fair speed test</div>
+        <h2 id="speedTitle">Type it. Then say it. Compare.</h2>
+      </div>
+      <button class="link-btn" id="speedClose" type="button">Close</button>
+    </div>
+
+    <div class="speed-screen" id="speedIntro">
+      <p class="modal-sub">Don’t believe that FreeFlow saves you time? Test it yourself with the same passage in both rounds.</p>
+      <ol class="speed-rules">
+        <li><strong>Round 1 — Type it.</strong> Copy the passage with your keyboard. The clock starts on your first key and stops when the text matches. Paste is off.</li>
+        <li><strong>Round 2 — Say it.</strong> Read the same passage aloud with FreeFlow. The clock is your speaking time, from key press to release.</li>
+        <li><strong>Same scoring for both.</strong> A word counts when it matches the passage, ignoring capitals and punctuation. Net speed is correct words per minute. You need at least 60% of the words right.</li>
+      </ol>
+      <p class="speed-fair-note">The passage stays visible while you type, so round 1 is copy-typing and favors typing. If FreeFlow still wins, the result is real. Your numbers stay on this PC.</p>
+      <div class="modal-actions">
+        <button class="btn ghost" id="speedIntroCancel" type="button">Not now</button>
+        <button class="btn primary" id="speedStartType" type="button">Start round 1: typing</button>
+      </div>
+    </div>
+
+    <div class="speed-screen" id="speedTypeScreen" hidden>
+      <div class="speed-round-line"><span class="chip accent">Round 1 of 2</span><span class="hint">Type the passage below. Copy it as you normally would.</span></div>
+      <blockquote class="speed-passage" id="speedTypePassage"></blockquote>
+      <textarea id="speedTypeInput" class="speed-input" rows="5" placeholder="Start typing here. The clock starts with your first key." spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" aria-label="Typed passage"></textarea>
+      <div class="speed-live">
+        <span class="speed-live-item"><strong id="speedTypeTime">0.0 s</strong><small>time</small></span>
+        <span class="speed-live-item"><strong id="speedTypeLiveWpm">—</strong><small>live wpm</small></span>
+        <span class="speed-live-item"><strong id="speedTypeWords">0 / 0</strong><small>words</small></span>
+        <span class="speed-live-note" id="speedPasteNote" hidden>Pasting is off for a fair test.</span>
+      </div>
+      <div class="capture-error" id="speedTypeError" role="alert"></div>
+      <div class="modal-actions">
+        <button class="btn ghost" id="speedTypeBack" type="button">Back</button>
+        <button class="btn primary" id="speedTypeFinish" type="button">Finish typing</button>
+      </div>
+    </div>
+
+    <div class="speed-screen" id="speedSpeakScreen" hidden>
+      <div class="speed-round-line"><span class="chip accent">Round 2 of 2</span><span class="chip ok" id="speedTypedChip">Typed: 0 wpm</span></div>
+      <p class="hint">Keep the cursor in the box below. Hold your push-to-talk keys, read the same passage aloud, then release. FreeFlow types what it hears.</p>
+      <blockquote class="speed-passage" id="speedSpeakPassage"></blockquote>
+      <div class="speed-keys" id="speedSpeakKeys"></div>
+      <textarea id="speedSpeakInput" class="speed-input" rows="4" placeholder="The words appear here when you release the keys." spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" aria-label="Dictated passage"></textarea>
+      <div class="speed-speak-status" id="speedSpeakStatus" role="status">Hold your push-to-talk keys and read the passage aloud.</div>
+      <div class="capture-error" id="speedSpeakError" role="alert"></div>
+      <div class="modal-actions">
+        <button class="btn ghost" id="speedSpeakCancel" type="button">Cancel</button>
+        <button class="btn ghost" id="speedTypingOnly" type="button">Use typing result only</button>
+        <button class="btn primary" id="speedSpeakRetry" type="button" hidden>Try dictation again</button>
+      </div>
+    </div>
+
+    <div class="speed-screen" id="speedResultScreen" hidden>
+      <p class="speed-verdict" id="speedVerdict"></p>
+      <p class="modal-sub" id="speedVerdictSub"></p>
+      <div class="speed-result-grid">
+        <div class="speed-result-card" id="speedTypingCard">
+          <span class="speed-result-label">Your typing</span>
+          <strong><span id="speedTypingBig">—</span><small>wpm net</small></strong>
+          <span class="hint" id="speedTypingMeta"></span>
+        </div>
+        <div class="speed-result-card ok" id="speedVoiceCard">
+          <span class="speed-result-label">FreeFlow voice</span>
+          <strong><span id="speedVoiceBig">—</span><small>wpm net</small></strong>
+          <span class="hint" id="speedVoiceMeta"></span>
+        </div>
+      </div>
+      <div class="speed-saved-line" id="speedSavedLine"></div>
+      <p class="speed-baseline-note" id="speedBaselineNote"></p>
+      <div class="modal-actions">
+        <button class="btn ghost" id="speedDone" type="button">Done</button>
+        <button class="btn primary" id="speedAgain" type="button">Test again</button>
+      </div>
     </div>
   </div>
 </div>

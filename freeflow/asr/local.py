@@ -196,9 +196,26 @@ class LocalWhisperAsr(AsrProvider):
             )
             if self._prompt and not for_partial:
                 kwargs["initial_prompt"] = self._prompt
+            # CUDA can load the weights before it needs cuBLAS. Consume the
+            # lazy segment iterator here so a late failure retries this audio.
+            def decode(engine):
+                segments, info = engine.transcribe(audio, **kwargs)
+                return [seg.text.strip() for seg in segments], info
+
             try:
-                segments, info = model.transcribe(audio, **kwargs)
-                parts = [seg.text.strip() for seg in segments]
+                try:
+                    parts, info = decode(model)
+                except RuntimeError:
+                    if self.device != "cuda" or self._cancelled.is_set():
+                        raise
+                    log.warning("CUDA inference failed. Retrying this recording on CPU/int8.")
+                    from faster_whisper import WhisperModel
+
+                    cpu = WhisperModel(self.model_name, device="cpu", compute_type="int8",
+                                       local_files_only=True)
+                    parts, info = decode(cpu)
+                    self.device, self.compute_type = "cpu", "int8"
+                    self._model = cpu
             except Exception as exc:
                 raise AsrError("ASR_FAILED", f"Speech recognition failed: {exc}", retryable=True) from exc
         text = " ".join(p for p in parts if p).strip()

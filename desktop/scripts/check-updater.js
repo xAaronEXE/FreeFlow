@@ -25,6 +25,7 @@ const {
   isAllowedDownloadUrl,
   sha256File,
   downloadInstaller,
+  launchUpdateInstaller,
   updateStateName,
   RELEASES_URL,
 } = require('../src/updater');
@@ -212,6 +213,25 @@ function fakeRequest(handler) {
     const noHash = fakeRequest(() => { throw new Error('Unexpected request'); });
     await assert.rejects(downloadInstaller(installerUrl, dest, { request: noHash }), /checksum/);
     assert.deepStrictEqual(noHash.calls, []);
+
+    const child = new EventEmitter();
+    let detached = false;
+    child.unref = () => { detached = true; };
+    const launched = launchUpdateInstaller(dest, (file, args, opts) => {
+      assert.strictEqual(file, dest);
+      assert.deepStrictEqual(args, ['/S', '--updated', '--force-run']);
+      assert.strictEqual(opts.cwd, tmp);
+      assert.ok(opts.detached && opts.windowsHide);
+      return child;
+    });
+    assert.strictEqual(detached, false);
+    child.emit('spawn');
+    await launched;
+    assert.ok(detached);
+    const blocked = new EventEmitter();
+    const failed = launchUpdateInstaller(dest, () => blocked);
+    blocked.emit('error', new Error('Cannot start setup'));
+    await assert.rejects(failed, /Cannot start setup/);
 
     // Wrong SHA-256 is rejected and no installer is left behind.
     const badShaDest = path.join(tmp, 'bad-sha.exe');

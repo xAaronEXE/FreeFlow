@@ -20,7 +20,7 @@ FreeFlow is an independent project. It is not affiliated with Wispr Flow. It imp
 
 ## Download
 
-- **Windows installer (v0.6.2)**: build it with `release.cmd` or `build-desktop.cmd` (output: `desktop\release\FreeFlow-Setup-0.6.2.exe`), or download `FreeFlow-Setup-0.6.2.exe` from the [GitHub Releases page](https://github.com/xAaronEXE/FreeFlow/releases/latest).
+- **Windows installer (v0.6.3)**: build it with `release.cmd` or `build-desktop.cmd` (output: `desktop\release\FreeFlow-Setup-0.6.3.exe`), or download `FreeFlow-Setup-0.6.3.exe` from the [GitHub Releases page](https://github.com/xAaronEXE/FreeFlow/releases/latest).
 - **Source code**: [github.com/xAaronEXE/FreeFlow](https://github.com/xAaronEXE/FreeFlow).
 
 The installer is not code-signed, so Windows SmartScreen may ask for confirmation. The speech model downloads once on first start (about 145 MB for `base.en`). After that, dictation works offline.
@@ -71,7 +71,7 @@ The installer is not code-signed, so Windows SmartScreen may ask for confirmatio
 - **Per-app rules**: in Settings -> Per-app rules, give one app its own dictionary words, snippets and insert method (`clipboard` or `type`, or keep the main method). Rules match the app name shown in History (for example `slack`, `code`, `notepad`).
 - **Export, backup and restore**: Settings -> Export & backup saves History as CSV, Insights as Markdown, or a full JSON backup (settings, dictionary, snippets, history). Restore shows the dictation count before you confirm and preserves chronological order. A missing history list stops the restore. An explicitly empty list clears history. CSV exports prefix formula-like cells with an apostrophe to keep them as text.
 - **Update channel and check**: FreeFlow reads public releases from the GitHub repository (`xAaronEXE/FreeFlow`). It checks about 5 seconds after start and again every 6 hours, and from Settings -> Updates and the tray menu. Pick **Stable channel** (newest full release) or **Beta channel** (newest public release, including pre-releases). Checks only look for a newer release; they never install anything by themselves.
-  - **Update installs from the app**: when a newer release with a Windows installer is found, press **Update** in the pop-up, the Hub top bar, the bar or the tray menu. FreeFlow downloads `FreeFlow-Setup-<version>.exe` from this repository's GitHub release, checks its size and SHA-256 against the release asset, then closes, runs the installer silently, opens FreeFlow again on the new version and deletes the downloaded file. Hub, bar, pop-up and tray show download progress and the restart step. If the download fails, the app stays open and shows the error with **Retry update**. Portable builds, development runs (`npm start`) and releases without a matching installer, valid size and SHA-256 digest open the release page in your browser instead.
+  - **Update installs from the app**: when a newer release with a Windows installer is found, press **Update** in the pop-up, the Hub top bar, the bar or the tray menu. FreeFlow downloads `FreeFlow-Setup-<version>.exe` from this repository's GitHub release, checks its size and SHA-256 against the release asset, then launches Windows setup directly. FreeFlow closes only after the installer starts. Setup restarts the app, which checks its version and removes the installer after a successful upgrade. If the old version is still running on the next launch, FreeFlow offers a link to download the installer. Hub, bar, pop-up and tray show download progress and the restart step. If the download fails, the app stays open and shows the error with **Retry update**. Portable builds, development runs (`npm start`) and releases without a matching installer, valid size and SHA-256 digest open the release page in your browser instead.
   - **Quick update pop-up**: when a newer version is found, a small card appears at the top right of the screen. It does not take keyboard focus or stop your work. **Update now** starts the download and install; **Dismiss** or 12 seconds hides it. The card stays open while an update downloads or installs. It shows at most once per version in each app session.
   - **Update button in every Hub view**: the top bar has a button with an update icon and a status light. The light is **green** when FreeFlow is up to date, **yellow** when an update is available (click to install it), orange with a progress percentage while downloading, blue while restarting, and gray while checking or after a failed check. Click it to check again when no update is available.
   - **Bar and tray**: the bar has a small round update button next to the Hub button with the same lights. Click it to install an available update or to open the Hub. The tray menu also shows **Check for updates**, **Update available (vX)**, **Downloading update (NN%)…** or **Restarting to update…**.
@@ -88,7 +88,7 @@ The installer is not code-signed, so Windows SmartScreen may ask for confirmatio
 
 ### Windows installer
 
-Build `FreeFlow-Setup-0.6.2.exe` with `release.cmd` or `build-desktop.cmd` (output: `desktop\release\FreeFlow-Setup-0.6.2.exe`), or download it from [GitHub Releases](https://github.com/xAaronEXE/FreeFlow/releases/latest). It installs the Electron app and the bundled Python speech engine. No Python or Node.js is needed on the target PC.
+Build `FreeFlow-Setup-0.6.3.exe` with `release.cmd` or `build-desktop.cmd` (output: `desktop\release\FreeFlow-Setup-0.6.3.exe`), or download it from [GitHub Releases](https://github.com/xAaronEXE/FreeFlow/releases/latest). It installs the Electron app and the bundled Python speech engine. No Python or Node.js is needed on the target PC.
 
 - The installer is not code-signed, so Windows SmartScreen may ask for confirmation.
 - On first start the speech model downloads once (about 145 MB for `base.en`) into your user cache. After that, dictation works offline.
@@ -385,6 +385,10 @@ node scripts/check-updater.js
 ```
 
 It checks stable/beta release selection, pre-release ordering (for example `0.6.0` is newer than `0.6.0-rc.1`, and `0.6.0-beta.10` is newer than `0.6.0-beta.2`), release normalization, release-link validation, installer asset selection (only `FreeFlow-Setup-<latest>.exe` from this repo's release download path, with its size and SHA-256 digest), the download with a fake HTTPS layer (redirect to GitHub's file host, progress, size limit, SHA-256 pass and mismatch, untrusted link and redirect rejection, HTTP error) and the GitHub request shape.
+
+### Updating from v0.6.1 or v0.6.2
+
+If Update closes FreeFlow and the old version comes back, download [the current Windows installer](https://github.com/xAaronEXE/FreeFlow/releases/latest) and run it once. Version 0.6.3 replaces the old PowerShell update helper.
 
 ### Windows release checks for v0.6.2
 

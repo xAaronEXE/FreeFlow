@@ -349,6 +349,23 @@ function downloadInstaller(url, destPath, options = {}) {
   });
 }
 
+// NSIS waits for the app to exit in update mode and restarts it after setup.
+// Keep FreeFlow open on a launch error. Never use the installation directory
+// as the child's working directory while setup replaces it.
+function launchUpdateInstaller(installerPath, spawn = require('node:child_process').spawn) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(installerPath, ['/S', '--updated', '--force-run'], {
+      detached: true, stdio: 'ignore', windowsHide: true,
+      cwd: require('node:path').dirname(installerPath),
+    });
+    child.once('error', reject);
+    child.once('spawn', () => {
+      child.unref();
+      resolve();
+    });
+  });
+}
+
 function updateStateName(info) {
   const value = info || {};
   if (value.installing) return 'installing';
@@ -376,5 +393,6 @@ module.exports = {
   isAllowedDownloadUrl,
   sha256File,
   downloadInstaller,
+  launchUpdateInstaller,
   updateStateName,
 };

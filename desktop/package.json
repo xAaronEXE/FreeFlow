@@ -1,6 +1,6 @@
 {
   "name": "freeflow-desktop",
-  "version": "0.6.2",
+  "version": "0.6.3",
   "private": true,
   "description": "FreeFlow: speak freely. Free, open-source, local-first dictation for Windows",
   "main": "src/main.js",

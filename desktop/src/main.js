@@ -6,9 +6,8 @@ const {
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
-const { spawn } = require('node:child_process');
 const { BackendClient } = require('./backend');
-const { fetchLatestRelease, normalizeRelease, updateStateName, downloadInstaller } = require('./updater');
+const { fetchLatestRelease, normalizeRelease, updateStateName, downloadInstaller, launchUpdateInstaller, isNewerVersion, RELEASES_LATEST } = require('./updater');
 
 const APP_ROOT = path.join(__dirname, '..');
 const PROJECT_ROOT = path.join(APP_ROOT, '..');
@@ -606,26 +605,32 @@ function updateInstallAllowed() {
   return app.isPackaged && !process.env.PORTABLE_EXECUTABLE_FILE;
 }
 
-function launchUpdateInstaller(installerPath) {
-  // The app must exit before the installer can replace its files. A hidden
-  // PowerShell helper waits for this process to close, runs the silent NSIS
-  // installer, opens FreeFlow again and deletes the downloaded installer.
-  const quote = (value) => String(value).replace(/'/g, "''");
-  const script = [
-    "$ErrorActionPreference = 'SilentlyContinue'",
-    'Start-Sleep -Seconds 2',
-    `Start-Process -FilePath '${quote(installerPath)}' -ArgumentList '/S' -Wait`,
-    `Start-Process -FilePath '${quote(process.execPath)}'`,
-    `Remove-Item -LiteralPath '${quote(installerPath)}' -Force`,
-  ].join('; ');
-  const encoded = Buffer.from(script, 'utf16le').toString('base64');
-  const systemRoot = process.env.SystemRoot || process.env.windir || 'C:\\Windows';
-  const bundled = path.join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-  const exe = fs.existsSync(bundled) ? bundled : 'powershell.exe';
-  const child = spawn(exe, [
-    '-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded,
-  ], { stdio: 'ignore', windowsHide: true });
-  child.unref();
+const updateMarker = path.join(DATA_DIR, 'pending-update.txt');
+
+function verifyUpdateOnLaunch() {
+  if (!updateInstallAllowed() || !fs.existsSync(updateMarker)) return;
+  try {
+    const target = fs.readFileSync(updateMarker, 'utf8').trim();
+    fs.unlinkSync(updateMarker);
+    if (!/^v\d+\.\d+\.\d+(?:-[\w.-]+)?$/i.test(target)) return;
+    if (isNewerVersion(target, app.getVersion())) {
+      log('Update incomplete. Expected ' + target + ', running ' + app.getVersion());
+      dialog.showMessageBox({
+        type: 'warning', title: 'FreeFlow update incomplete',
+        message: 'FreeFlow is still on v' + app.getVersion() + '.',
+        detail: 'If setup has stopped, download the installer from GitHub and run it to finish updating.',
+        buttons: ['Open releases', 'Later'], defaultId: 1, cancelId: 1,
+      }).then(({ response }) => {
+        if (response === 0) return openReleaseUrl(RELEASES_LATEST);
+      }).catch(err => log('Update recovery: ' + err.message));
+      return;
+    }
+    log('Confirmed update to ' + app.getVersion());
+    const file = path.join(app.getPath('temp'), 'FreeFlow-Setup-' + target.slice(1) + '.exe');
+    setTimeout(() => fs.unlink(file, () => {}), 10000);
+  } catch (err) {
+    log('Could not check the previous update: ' + err.message);
+  }
 }
 
 async function installUpdate(trigger = 'hub') {
@@ -677,8 +682,14 @@ async function installUpdate(trigger = 'hub') {
     };
     broadcastState();
     updateTray();
-    launchUpdateInstaller(installerPath);
-    await sleep(400);
+    fs.writeFileSync(updateMarker, info.latest, 'utf8');
+    try {
+      await launchUpdateInstaller(installerPath);
+    } catch (err) {
+      try { fs.unlinkSync(updateMarker); } catch (_) {}
+      throw err;
+    }
+    log('Started installer for ' + info.latest);
     quitApp();
     return { ok: true, installing: true };
   } catch (err) {
@@ -3008,6 +3019,7 @@ if (!gotLock) {
     if (SMOKE) {
       runSmoke();
     } else {
+      verifyUpdateOnLaunch();
       setTimeout(() => { scheduledUpdateCheck(); }, 4000);
       updateCheckTimer = setInterval(() => {
         checkForUpdates(false).catch(() => {});

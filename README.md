@@ -20,7 +20,7 @@ FreeFlow is an independent project. It is not affiliated with Wispr Flow. It imp
 
 ## Download
 
-- **Windows installer (v0.6.1)**: build it with `release.cmd` or `build-desktop.cmd` (output: `desktop\release\FreeFlow-Setup-0.6.1.exe`), or download `FreeFlow-Setup-0.6.1.exe` from the [GitHub Releases page](https://github.com/xAaronEXE/FreeFlow/releases/latest).
+- **Windows installer (v0.6.2)**: build it with `release.cmd` or `build-desktop.cmd` (output: `desktop\release\FreeFlow-Setup-0.6.2.exe`), or download `FreeFlow-Setup-0.6.2.exe` from the [GitHub Releases page](https://github.com/xAaronEXE/FreeFlow/releases/latest).
 - **Source code**: [github.com/xAaronEXE/FreeFlow](https://github.com/xAaronEXE/FreeFlow).
 
 The installer is not code-signed, so Windows SmartScreen may ask for confirmation. The speech model downloads once on first start (about 145 MB for `base.en`). After that, dictation works offline.
@@ -69,9 +69,9 @@ The installer is not code-signed, so Windows SmartScreen may ask for confirmatio
 - **Optional AI cleanup**: connect any OpenAI-compatible chat completions API with your own key. It is off by default. It falls back to the rule text on timeout or error. A guard rejects answers that add or repeat words beyond the raw transcript; a dictionary term may only replace one similar-sounding raw word.
 - **Dictionary and snippets**: editors in the Hub. Teach names, jargon, and exact casing. Save long replies behind spoken trigger phrases. **Suggested from your history** lists names, acronyms and mixed-case terms you use often so you can add them with one click. Snippets can include variables `{date}`, `{time}`, `{day}`, `{datetime}` and `{clipboard}`, and the snippet list has a search box.
 - **Per-app rules**: in Settings -> Per-app rules, give one app its own dictionary words, snippets and insert method (`clipboard` or `type`, or keep the main method). Rules match the app name shown in History (for example `slack`, `code`, `notepad`).
-- **Export, backup and restore**: Settings -> Export & backup saves History as CSV, Insights as Markdown, or a full JSON backup (settings, dictionary, snippets, history). Restore loads a backup after a confirmation and refreshes the Hub.
+- **Export, backup and restore**: Settings -> Export & backup saves History as CSV, Insights as Markdown, or a full JSON backup (settings, dictionary, snippets, history). Restore shows the dictation count before you confirm and preserves chronological order. A missing history list stops the restore. An explicitly empty list clears history. CSV exports prefix formula-like cells with an apostrophe to keep them as text.
 - **Update channel and check**: FreeFlow reads public releases from the GitHub repository (`xAaronEXE/FreeFlow`). It checks about 5 seconds after start and again every 6 hours, and from Settings -> Updates and the tray menu. Pick **Stable channel** (newest full release) or **Beta channel** (newest public release, including pre-releases). Checks only look for a newer release; they never install anything by themselves.
-  - **Update installs from the app**: when a newer release with a Windows installer is found, press **Update** in the pop-up, the Hub top bar, the bar or the tray menu. FreeFlow downloads `FreeFlow-Setup-<version>.exe` from this repository's GitHub release, checks its size and SHA-256 against the release asset, then closes, runs the installer silently, opens FreeFlow again on the new version and deletes the downloaded file. Hub, bar, pop-up and tray show download progress and the restart step. If the download fails, the app stays open and shows the error with **Retry update**. Portable builds, development runs (`npm start`) and releases without an installer asset open the release page in your browser instead.
+  - **Update installs from the app**: when a newer release with a Windows installer is found, press **Update** in the pop-up, the Hub top bar, the bar or the tray menu. FreeFlow downloads `FreeFlow-Setup-<version>.exe` from this repository's GitHub release, checks its size and SHA-256 against the release asset, then closes, runs the installer silently, opens FreeFlow again on the new version and deletes the downloaded file. Hub, bar, pop-up and tray show download progress and the restart step. If the download fails, the app stays open and shows the error with **Retry update**. Portable builds, development runs (`npm start`) and releases without a matching installer, valid size and SHA-256 digest open the release page in your browser instead.
   - **Quick update pop-up**: when a newer version is found, a small card appears at the top right of the screen. It does not take keyboard focus or stop your work. **Update now** starts the download and install; **Dismiss** or 12 seconds hides it. The card stays open while an update downloads or installs. It shows at most once per version in each app session.
   - **Update button in every Hub view**: the top bar has a button with an update icon and a status light. The light is **green** when FreeFlow is up to date, **yellow** when an update is available (click to install it), orange with a progress percentage while downloading, blue while restarting, and gray while checking or after a failed check. Click it to check again when no update is available.
   - **Bar and tray**: the bar has a small round update button next to the Hub button with the same lights. Click it to install an available update or to open the Hub. The tray menu also shows **Check for updates**, **Update available (vX)**, **Downloading update (NN%)…** or **Restarting to update…**.
@@ -88,7 +88,7 @@ The installer is not code-signed, so Windows SmartScreen may ask for confirmatio
 
 ### Windows installer
 
-Build `FreeFlow-Setup-0.6.1.exe` with `release.cmd` or `build-desktop.cmd` (output: `desktop\release\FreeFlow-Setup-0.6.1.exe`), or download it from [GitHub Releases](https://github.com/xAaronEXE/FreeFlow/releases/latest). It installs the Electron app and the bundled Python speech engine. No Python or Node.js is needed on the target PC.
+Build `FreeFlow-Setup-0.6.2.exe` with `release.cmd` or `build-desktop.cmd` (output: `desktop\release\FreeFlow-Setup-0.6.2.exe`), or download it from [GitHub Releases](https://github.com/xAaronEXE/FreeFlow/releases/latest). It installs the Electron app and the bundled Python speech engine. No Python or Node.js is needed on the target PC.
 
 - The installer is not code-signed, so Windows SmartScreen may ask for confirmation.
 - On first start the speech model downloads once (about 145 MB for `base.en`) into your user cache. After that, dictation works offline.
@@ -339,7 +339,7 @@ Run the Python test suite from this folder:
 .venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-The suite has **239 tests** covering:
+The suite has **242 tests** covering:
 - hotkey state machine (hold, short tap, double-tap lock, hands-free toggle, pause action in hands-free mode, cancel rules including cancel while idle/processing, custom combos),
 - cleanup rules, snippets (including repeated triggers and `{date}`, `{time}`, `{day}`, `{datetime}`, `{clipboard}` variables), dictionary, spoken edit commands (punctuation, new line/paragraph, scratch that), LLM guard (added words, repeated words, dictionary terms) and fallback,
 - app classification and the exact-executable restricted-app list,
@@ -386,7 +386,13 @@ node scripts/check-updater.js
 
 It checks stable/beta release selection, pre-release ordering (for example `0.6.0` is newer than `0.6.0-rc.1`, and `0.6.0-beta.10` is newer than `0.6.0-beta.2`), release normalization, release-link validation, installer asset selection (only `FreeFlow-Setup-<latest>.exe` from this repo's release download path, with its size and SHA-256 digest), the download with a fake HTTPS layer (redirect to GitHub's file host, progress, size limit, SHA-256 pass and mismatch, untrusted link and redirect rejection, HTTP error) and the GitHub request shape.
 
-### Checks done on this PC
+### Windows release checks for v0.6.2
+
+All 242 Python tests passed, including new cases for backup order, invalid history and Unicode. JavaScript syntax, backend lifecycle, CSV and updater checks passed. The packaged app passed the offscreen smoke test. Windows Defender reported no threats in the speech engine, unpacked app or installer at build time.
+
+The local base.en model transcribed a generated 16 kHz speech sample offline. Live microphone input, installation and a silent upgrade on a user machine remain untested. The Windows installer is unsigned.
+
+### Previous checks through v0.6.1
 
 - **239 Python tests pass**: 7 new tests in `tests/test_vocabulary.py` cover the vocabulary learning card (daily words with meaning and example, dictionary and used-word skipping, repeated-word upgrades capped at four, filler tips). The earlier 232 tests include 45 v0.6.0 tests covering the fair speed test, profile/config normalization, the typing baseline in Insights, the bridge speedtest commands and History suppression for the test's dictation round (44 in `tests/test_speedtest.py`, 1 in `tests/test_pipeline.py`), and 187 earlier tests including 29 v0.5 tests in `tests/test_v05.py` covering spoken edit commands, hands-free pause/resume, auto-stop after silence, continuous mode restart, per-app dictionary/snippets/insert method, detected language in results and history, snippet variables, 8-week trends and weekly recap, dictionary suggestions, config migration and update-channel clamping, atomic history replace, backup export/restore, re-insert, microphone test and the new bridge commands. Earlier tests cover pace and insights (press-to-release timing, WPM, legacy untimed entries, streaks, activity, top apps, talk profile) and following the text box clicked while speaking (target switch, password-manager block, failed foreground read fallback). One Windows run of the suite can fault in native audio/model DLL teardown after unittest already printed `OK`; `release_gate.py` retries only that Windows fatal exit status once.
 - **Desktop backend lifecycle check passes**: missing core path and invalid core file emit a fatal error and clear the process; the dev core starts, answers, and stops cleanly.

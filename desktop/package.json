@@ -1,6 +1,6 @@
 {
   "name": "freeflow-desktop",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "private": true,
   "description": "FreeFlow: speak freely. Free, open-source, local-first dictation for Windows",
   "main": "src/main.js",
@@ -36,7 +36,9 @@
       {
         "from": "../dist-core/freeflow-core",
         "to": "core",
-        "filter": ["**/*"]
+        "filter": [
+          "**/*"
+        ]
       }
     ],
     "asar": true,
@@ -44,7 +46,9 @@
       "target": [
         {
           "target": "nsis",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         }
       ],
       "icon": "assets/icon.ico",
@@ -66,5 +70,10 @@
     "portable": {
       "artifactName": "FreeFlow-Portable-${version}.${ext}"
     }
+  },
+  "overrides": {
+    "minimatch@>=7 <11.0.8": "^11.0.8",
+    "semver@>=7 <7.8.6": "^7.8.6",
+    "tar@^7": "^8.0.2"
   }
 }

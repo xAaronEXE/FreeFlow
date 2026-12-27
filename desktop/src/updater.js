@@ -69,11 +69,11 @@ function isNewerVersion(latest, current) {
 
 function selectRelease(releases, channel = 'stable') {
   const list = Array.isArray(releases)
-    ? releases.filter((item) => item && !item.draft && item.tag_name)
+    ? releases.filter((item) => item && !item.draft && /^v?\d+\.\d+\.\d+(?:-[\w.-]+)?$/i.test(item.tag_name))
     : [];
   const pool = channel === 'prerelease'
     ? list
-    : list.filter((item) => !item.prerelease);
+    : list.filter((item) => !item.prerelease && !item.tag_name.includes('-'));
   if (!pool.length) return null;
   return pool.reduce((best, item) => (isNewerVersion(item.tag_name, best.tag_name) ? item : best));
 }
@@ -84,6 +84,8 @@ function fetchJson(url, timeoutMs = 6000) {
       headers: { 'User-Agent': 'FreeFlow', Accept: 'application/vnd.github+json' },
       timeout: timeoutMs,
     }, (res) => {
+      res.on('error', reject);
+      res.on('aborted', () => reject(new Error('Update check interrupted.')));
       let body = '';
       res.setEncoding('utf8');
       res.on('data', (chunk) => {
@@ -148,11 +150,12 @@ function findInstallerAsset(data, latest) {
   const digest = String(asset.digest || '');
   const shaMatch = /^sha256:([0-9a-f]{64})$/i.exec(digest);
   const size = Number(asset.size);
+  if (!shaMatch || !Number.isSafeInteger(size) || size <= 0 || size > MAX_INSTALLER_BYTES) return null;
   return {
     name,
     url,
-    size: Number.isFinite(size) && size > 0 ? size : 0,
-    sha256: shaMatch ? shaMatch[1].toLowerCase() : '',
+    size,
+    sha256: shaMatch[1].toLowerCase(),
   };
 }
 
@@ -180,7 +183,7 @@ function normalizeRelease(data, currentVersion, channel = 'stable') {
 function isAllowedDownloadUrl(url) {
   const text = String(url || '');
   return /^https:\/\/github\.com\/xAaronEXE\/FreeFlow\/releases\/download\/[^/]+\/FreeFlow-Setup-[0-9A-Za-z.\-]+\.exe$/i.test(text)
-    || /^https:\/\/(?:[a-z0-9-]+\.)*githubusercontent\.com\//i.test(text);
+    || /^https:\/\/(?:objects|release-assets)\.githubusercontent\.com\//i.test(text);
 }
 
 function sha256File(filePath) {
@@ -201,7 +204,7 @@ function removeIfExists(filePath) {
 
 /*
  * Download the installer to destPath, follow trusted redirects, limit the
- * size, check the size and SHA-256 when known, and only then move the partial
+ * size, verify the size and mandatory SHA-256, and only then move the partial
  * file into place. options.request and options.validateUrl exist for tests.
  */
 function downloadInstaller(url, destPath, options = {}) {
@@ -258,9 +261,14 @@ function downloadInstaller(url, destPath, options = {}) {
           }
           const headerLength = Number(res.headers && res.headers['content-length']) || 0;
           const total = expectedSize > 0 ? expectedSize : headerLength;
-          if (total > maxBytes) {
+          if (total > maxBytes || headerLength > maxBytes) {
             try { res.resume(); } catch (_) {}
             fail(new Error('The update file is too large.'));
+            return;
+          }
+          if (expectedSize && headerLength && expectedSize !== headerLength) {
+            res.destroy();
+            fail(new Error('The update file size is not correct.'));
             return;
           }
           const partialPath = destPath + '.partial';
@@ -289,8 +297,12 @@ function downloadInstaller(url, destPath, options = {}) {
               stop(new Error('The update file is too large.'));
               return;
             }
+            if (total && received > total) {
+              stop(new Error('The update file size is not correct.'));
+              return;
+            }
             if (onProgress) {
-              const percent = total > 0 ? Math.min(100, Math.floor((received / total) * 100)) : 0;
+              const percent = total > 0 ? Math.min(99, Math.floor((received / total) * 100)) : 0;
               try { onProgress({ received, total, percent }); } catch (_) {}
             }
           });
@@ -304,13 +316,9 @@ function downloadInstaller(url, destPath, options = {}) {
             try {
               if (received <= 0) throw new Error('The update file is empty.');
               if (expectedSize > 0 && received !== expectedSize) throw new Error('The update file size is not correct.');
-              if (expectedSha256) {
-                const actual = await sha256File(partialPath);
-                if (!/^[0-9a-f]{64}$/.test(expectedSha256) || actual !== expectedSha256) {
-                  throw new Error('The update file failed its security check.');
-                }
-              }
-              removeIfExists(destPath);
+              const actual = await sha256File(partialPath);
+              if (settled) return removeIfExists(partialPath);
+              if (actual !== expectedSha256) throw new Error('The update file failed its security check.');
               fs.renameSync(partialPath, destPath);
               if (settled) return;
               settled = true;
@@ -336,6 +344,7 @@ function downloadInstaller(url, destPath, options = {}) {
       req.on('error', (err) => fail(err || new Error('The update download failed.')));
     };
 
+    if (!/^[0-9a-f]{64}$/.test(expectedSha256)) return fail(new Error('Missing or invalid update checksum.'));
     run(url, 5);
   });
 }

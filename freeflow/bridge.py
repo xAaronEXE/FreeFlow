@@ -486,13 +486,29 @@ class Bridge:
         data = args.get("data")
         if not isinstance(data, dict) or not isinstance(data.get("config"), dict):
             raise ValueError("Backup is missing settings.")
-        entries = data.get("history") or []
-        if not isinstance(entries, list):
-            raise ValueError("Backup history must be a list.")
+        if data.get("app") != self.APP_NAME or not data["config"]:
+            raise ValueError("Choose a FreeFlow backup with settings.")
+        entries = data.get("history")
+        if not isinstance(entries, list) or any(
+            not isinstance(row, dict) or not isinstance(row.get("text"), str) or not row["text"]
+            for row in entries
+        ):
+            raise ValueError("Backup history is missing or invalid. Nothing was restored.")
+        # Validate text before changing settings, including escaped lone surrogates.
+        json.dumps(data, ensure_ascii=False, allow_nan=False).encode("utf-8")
         new_cfg = self._Config.from_dict(data["config"])
         new_cfg.normalize()
+        # Storage is oldest first. Reverse native exports for ties, then sort
+        # stably to support legacy backups already arranged oldest first.
+        def timestamp(row):
+            value = int(row.get("ts") or 0)
+            if not 0 <= value <= 253402300799:  # Last second of year 9999
+                raise ValueError("Invalid backup timestamp.")
+            return value
+
+        ordered = sorted(reversed(entries), key=timestamp)
         result = self._apply_config(new_cfg)
-        count = self.history.replace(entries)
+        count = self.history.replace(ordered)
         self.emit("history", {"restored": True, "count": count})
         return {"restored": True, "config": result["config"], "history_count": count}
 

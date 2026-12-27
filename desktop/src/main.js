@@ -1295,27 +1295,7 @@ function dateStamp() {
   return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}`;
 }
 
-function csvCell(value) {
-  const text = String(value == null ? '' : value);
-  return /[",\n\r]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
-}
-
-function textWordCount(text) {
-  return String(text || '').trim().split(/\s+/).filter(Boolean).length;
-}
-
-function buildHistoryCsv(entries) {
-  const lines = ['Date,App,Inserted,Words,WPM,Speaking ms,Insert ms,Text'];
-  entries.slice().reverse().forEach((e) => {
-    const when = new Date((Number(e.ts) || 0) * 1000).toISOString();
-    const words = Number(e.words) || textWordCount(e.text);
-    lines.push([
-      when, e.app || '', e.ok === false ? 'no' : 'yes', words, Number(e.wpm) || 0,
-      Number(e.duration_ms) || 0, Number(e.latency_ms) || 0, e.text || '',
-    ].map(csvCell).join(','));
-  });
-  return '\ufeff' + lines.join('\r\n') + '\r\n';
-}
+const { buildHistoryCsv } = require('./history-csv');
 
 function buildInsightsMarkdown(insights) {
   const totals = insights.totals || {};
@@ -1678,7 +1658,8 @@ function registerIpc() {
       } catch (_) {
         return { ok: false, error: 'That file is not a valid FreeFlow backup.' };
       }
-      if (!bundle || typeof bundle !== 'object' || !bundle.config || typeof bundle.config !== 'object') {
+      if (!bundle || bundle.app !== 'FreeFlow' || !Array.isArray(bundle.history)
+          || !bundle.config || typeof bundle.config !== 'object' || Array.isArray(bundle.config)) {
         return { ok: false, error: 'That file is not a valid FreeFlow backup.' };
       }
       const confirm = await dialog.showMessageBox(win, {
@@ -1688,7 +1669,7 @@ function registerIpc() {
         cancelId: 0,
         title: 'Restore backup',
         message: 'Restore this backup?',
-        detail: 'It replaces your settings, dictionary, snippets and history on this PC. This cannot be undone.',
+        detail: `Only restore files you trust. This replaces your settings, dictionary, snippets and history on this PC. This cannot be undone.\n\nDictations in backup: ${bundle.history.length}`,
         noLink: true,
       });
       if (confirm.response !== 1) return { ok: false, canceled: true };

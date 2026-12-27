@@ -12,6 +12,51 @@ from freeflow.config import (
     snippets_to_lines,
 )
 from freeflow.history import History
+from freeflow.bridge import Bridge
+from unittest.mock import Mock
+
+
+class BackupTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.bridge = Bridge.__new__(Bridge)
+        self.bridge.APP_NAME = "FreeFlow"
+        self.bridge.__version__ = "test"
+        self.bridge.config = Config()
+        self.bridge._Config = Config
+        self.bridge._apply_config = Mock(return_value={"config": {}})
+        self.bridge.emit = Mock()
+        self.history = self.bridge.history = History(Path(folder.name) / "history.jsonl", 2)
+        with unittest.mock.patch("freeflow.history.time.time", return_value=100):
+            self.history.add("first")
+            self.history.add("second")
+
+    def test_backup_round_trip_and_retention(self):
+        backup = self.bridge._cmd_data_export({})
+        self.bridge._cmd_data_restore({"data": backup})
+        self.assertEqual(self.history.recent(), backup["history"])
+        self.history.add("third")
+        self.assertEqual([row["text"] for row in self.history.recent()], ["third", "second"])
+
+    def test_invalid_backup_preserves_history_and_settings(self):
+        backup = self.bridge._cmd_data_export({})
+        for invalid in (None, {}, [None], [{"text": ""}], [{"text": 12}], [{"text": "x", "ts": -1}]):
+            with self.assertRaises(ValueError):
+                self.bridge._cmd_data_restore({"data": {**backup, "history": invalid}})
+        del backup["history"]
+        with self.assertRaises(ValueError):
+            self.bridge._cmd_data_restore({"data": backup})
+        self.bridge._apply_config.assert_not_called()
+        self.assertEqual(len(self.history.recent()), 2)
+
+    def test_unicode_and_damaged_line(self):
+        self.history.add("one\u2028two\u0085three")
+        with self.history.path.open("ab") as stream:
+            stream.write(b'{"text":"\xff"}\n')
+        self.assertEqual(self.history.recent()[0]["text"], "one\u2028two\u0085three")
+        self.history.add("four")
+        self.assertEqual(len(self.history.recent()), 2)
 
 
 class ConfigTests(unittest.TestCase):

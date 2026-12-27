@@ -117,7 +117,13 @@ assert.strictEqual(normalizeRelease(wrongName, '0.6.0').installer_url, '');
 const notUploaded = { ...releaseWithAsset, assets: [{ ...releaseWithAsset.assets[1], state: 'starter' }] };
 assert.strictEqual(normalizeRelease(notUploaded, '0.6.0').installer_url, '');
 const badDigest = { ...releaseWithAsset, assets: [{ ...releaseWithAsset.assets[1], digest: 'md5:abc' }] };
-assert.strictEqual(normalizeRelease(badDigest, '0.6.0').installer_sha256, '');
+assert.strictEqual(normalizeRelease(badDigest, '0.6.0').installer_url, '');
+for (const size of [0, -1, 2.5, 500 * 1024 * 1024]) {
+  const assets = [{ ...releaseWithAsset.assets[1], size }];
+  assert.strictEqual(normalizeRelease({ ...releaseWithAsset, assets }, '0.6.0').installer_url, '');
+}
+assert.strictEqual(selectRelease([{ tag_name: 'v99.0.0-beta' }, { tag_name: 'build999' }]), null);
+assert.strictEqual(isAllowedDownloadUrl('https://raw.githubusercontent.com/user/file'), false);
 assert.strictEqual(updateStateName({ available: true, downloading: true }), 'downloading');
 assert.strictEqual(updateStateName({ available: true, downloading: true, installing: true }), 'installing');
 
@@ -202,6 +208,11 @@ function fakeRequest(handler) {
     assert.ok(progress.length >= 2 && progress[progress.length - 1] === 100);
     assert.strictEqual(fs.existsSync(dest + '.partial'), false);
 
+    assert.ok(progress.slice(0, -1).every(p => p < 100));
+    const noHash = fakeRequest(() => { throw new Error('Unexpected request'); });
+    await assert.rejects(downloadInstaller(installerUrl, dest, { request: noHash }), /checksum/);
+    assert.deepStrictEqual(noHash.calls, []);
+
     // Wrong SHA-256 is rejected and no installer is left behind.
     const badShaDest = path.join(tmp, 'bad-sha.exe');
     const shaRequest = fakeRequest(() => fakeResponse(200, { 'content-length': String(payload.length) }, chunks));
@@ -216,18 +227,18 @@ function fakeRequest(handler) {
     const sizeRequest = fakeRequest(() => fakeResponse(200, { 'content-length': String(payload.length) }, chunks));
     await assert.rejects(() => downloadInstaller(installerUrl, path.join(tmp, 'bad-size.exe'), {
       expectedSize: payload.length + 1,
-      request: sizeRequest,
+      expectedSha256: payloadSha, request: sizeRequest,
     }), /size is not correct/);
     const bigRequest = fakeRequest(() => fakeResponse(200, {}, chunks));
     await assert.rejects(() => downloadInstaller(installerUrl, path.join(tmp, 'too-big.exe'), {
       maxBytes: 100,
-      request: bigRequest,
+      expectedSha256: payloadSha, request: bigRequest,
     }), /too large/);
 
     // Untrusted links and redirects never start a request.
     const untrustedRequest = fakeRequest(() => fakeResponse(200, {}, chunks));
     await assert.rejects(() => downloadInstaller('https://evil.example/FreeFlow-Setup-0.6.1.exe', path.join(tmp, 'evil.exe'), {
-      request: untrustedRequest,
+      expectedSha256: payloadSha, request: untrustedRequest,
     }), /not trusted/);
     assert.strictEqual(untrustedRequest.calls.length, 0);
     const badRedirectRequest = fakeRequest((url) => {
@@ -235,14 +246,14 @@ function fakeRequest(handler) {
       return fakeResponse(200, {}, chunks);
     });
     await assert.rejects(() => downloadInstaller(installerUrl, path.join(tmp, 'bad-redirect.exe'), {
-      request: badRedirectRequest,
+      expectedSha256: payloadSha, request: badRedirectRequest,
     }), /not trusted/);
     assert.deepStrictEqual(badRedirectRequest.calls, [installerUrl]);
 
     // HTTP errors are reported.
     const notFoundRequest = fakeRequest(() => fakeResponse(404, {}, []));
     await assert.rejects(() => downloadInstaller(installerUrl, path.join(tmp, 'missing.exe'), {
-      request: notFoundRequest,
+      expectedSha256: payloadSha, request: notFoundRequest,
     }), /HTTP 404/);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });

@@ -10,6 +10,10 @@
  */
 
 const assert = require('node:assert');
+const { buildHistoryCsv } = require('../src/history-csv');
+const csv = buildHistoryCsv([{ app: '+app', text: '  =1+2' }, { text: 'Hi, Sam' }]);
+assert.ok(csv.includes(",'+app,") && csv.includes(",'  =1+2\r\n"));
+assert.ok(csv.includes('"Hi, Sam"'));
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');

@@ -17,8 +17,8 @@ class History:
 
     def _read_all(self) -> list[dict[str, Any]]:
         try:
-            lines = self.path.read_text(encoding="utf-8").splitlines()
-        except (FileNotFoundError, OSError):
+            lines = self.path.read_bytes().split(b"\n")
+        except FileNotFoundError:
             return []
         items = []
         for line in lines:
@@ -26,8 +26,8 @@ class History:
             if not line:
                 continue
             try:
-                entry = json.loads(line)
-            except json.JSONDecodeError:
+                entry = json.loads(line.decode("utf-8"))
+            except (ValueError, RecursionError):
                 continue
             if isinstance(entry, dict):
                 items.append(entry)

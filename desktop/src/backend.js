@@ -35,16 +35,18 @@ class BackendClient extends EventEmitter {
       }
       return { command: exe, args: [], cwd: path.dirname(exe), label: exe };
     }
+    const isWindows = process.platform === 'win32';
+    const binary = isWindows ? 'freeflow-core.exe' : 'freeflow-core';
     if (this.options.isPackaged) {
-      const exe = path.join(this.options.resourcesPath, 'core', 'freeflow-core.exe');
+      const exe = path.join(this.options.resourcesPath, 'core', binary);
       if (!fs.existsSync(exe)) {
         throw new Error('The bundled speech engine is missing: ' + exe);
       }
-      return { command: exe, args: [], cwd: path.dirname(exe), label: 'core/freeflow-core.exe' };
+      return { command: exe, args: [], cwd: path.dirname(exe), label: 'core/' + binary };
     }
-    const py = path.join(this.options.projectRoot, '.venv', 'Scripts', 'python.exe');
+    const py = path.join(this.options.projectRoot, '.venv', isWindows ? 'Scripts' : 'bin', isWindows ? 'python.exe' : 'python');
     if (!fs.existsSync(py)) {
-      throw new Error('Python environment not found at ' + py + '. Run install.cmd first.');
+      throw new Error('Python environment not found at ' + py + '. Run install.cmd (Windows) or ./install.sh (Linux/macOS) first.');
     }
     return {
       command: py,

@@ -46,8 +46,12 @@ if (SMOKE) {
 // A stable AppUserModelID lets Windows show FreeFlow's tray notices under the app name.
 if (process.platform === 'win32') app.setAppUserModelId('com.freeflow.dictation');
 
-const DATA_DIR = process.env.FREEFLOW_HOME
-  || path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'FreeFlow');
+const dataBase = process.platform === 'win32'
+  ? (process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'))
+  : process.platform === 'darwin'
+    ? path.join(os.homedir(), 'Library', 'Application Support')
+    : (process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'));
+const DATA_DIR = process.env.FREEFLOW_HOME || path.join(dataBase, 'FreeFlow');
 const LOG_DIR = path.join(DATA_DIR, 'logs');
 const LOG_FILE = path.join(LOG_DIR, 'desktop.log');
 
@@ -602,7 +606,7 @@ let updateInstallActive = false;
 function updateInstallAllowed() {
   // Only an installed copy of the Windows app can replace itself. Portable
   // builds and development runs open the release page instead.
-  return app.isPackaged && !process.env.PORTABLE_EXECUTABLE_FILE;
+  return process.platform === 'win32' && app.isPackaged && !process.env.PORTABLE_EXECUTABLE_FILE;
 }
 
 const updateMarker = path.join(DATA_DIR, 'pending-update.txt');

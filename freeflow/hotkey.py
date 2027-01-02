@@ -2,12 +2,13 @@
 
 `HotkeyStateMachine` is pure logic. It takes key-down and key-up events and
 returns actions. `KeyboardHotkeyListener` feeds it from the OS through the
-`keyboard` package (Windows and macOS; Linux needs desktop permissions).
+`keyboard` package on Windows and `pynput` on macOS/X11.
 """
 
 from __future__ import annotations
 
 import logging
+import sys
 import threading
 import time
 from dataclasses import dataclass
@@ -33,6 +34,10 @@ class HotkeyAction:
 
 _ALIASES = {
     "control": "ctrl",
+    "ctrl l": "ctrl", "ctrl r": "ctrl",
+    "alt l": "alt", "alt r": "alt",
+    "shift l": "shift", "shift r": "shift",
+    "cmd l": "win", "cmd r": "win",
     "left ctrl": "ctrl",
     "right ctrl": "ctrl",
     "ctrl_l": "ctrl",
@@ -237,23 +242,45 @@ class KeyboardHotkeyListener:
             except Exception:  # pragma: no cover
                 log.exception("Hotkey action handler failed")
 
+    def _pynput_event(self, key, event_type: str) -> None:
+        from types import SimpleNamespace
+        name = getattr(key, "char", None) or getattr(key, "name", "") or ""
+        if len(name) == 1 and 1 <= ord(name) <= 26:
+            name = chr(ord(name) + 96)
+        if name:
+            self._callback(SimpleNamespace(name=name, event_type=event_type))
+
     def start(self) -> None:
-        import keyboard  # imported lazily so unit tests do not need it
 
         with self._lock:
             if self._hook is not None:
                 return
             self._paused = False
-            self._hook = keyboard.hook(self._callback, suppress=False)
+            if sys.platform == "win32":
+                import keyboard
+                self._hook = keyboard.hook(self._callback, suppress=False)
+            else:
+                from .desktop_platform import require_input_access
+                require_input_access()
+                from pynput.keyboard import Listener
+                hook = Listener(on_press=lambda key: self._pynput_event(key, "down"),
+                                on_release=lambda key: self._pynput_event(key, "up"),
+                                suppress=False)
+                hook.start()
+                hook.wait()
+                self._hook = hook
 
     def stop(self) -> None:
-        import keyboard
 
         with self._lock:
             if self._hook is None:
                 return
             try:
-                keyboard.unhook(self._hook)
+                if sys.platform == "win32":
+                    import keyboard
+                    keyboard.unhook(self._hook)
+                else:
+                    self._hook.stop()
             except Exception:  # pragma: no cover
                 log.exception("Failed to remove keyboard hook")
             self._hook = None

@@ -41,6 +41,10 @@ class FakeInjector(TextInjector):
         return self.type_ok
 
 
+from unittest.mock import patch
+
+
+@patch("freeflow.inject.IS_WINDOWS", True)
 class InjectorDecisionTests(unittest.TestCase):
     def test_clipboard_insert_and_restore(self):
         inj = FakeInjector()

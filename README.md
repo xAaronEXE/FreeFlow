@@ -20,6 +20,25 @@ FreeFlow is an independent project. It is not affiliated with Wispr Flow. It imp
 
 ## Download
 
+### Cross-platform builds (preview)
+
+The automated release workflow builds each target on its native operating system and only publishes a tag after all five jobs pass.
+
+| Platform | Release assets | Integration |
+| --- | --- | --- |
+| Windows 10/11 x64 | `FreeFlow-Setup-<version>.exe` | Existing global shortcuts, clipboard paste and installer updater |
+| Linux x64 / ARM64 | `FreeFlow-Linux-<version>-<arch>.deb` / `.AppImage` | X11 global shortcuts and typing; use microphone button and copy from History on Wayland |
+| macOS Intel / Apple silicon | `FreeFlow-macOS-<version>-<arch>.dmg` / `.zip` | Preview; allow microphone, Accessibility and Input Monitoring where prompted |
+| ChromeOS x64 / ARM64 | Matching Linux `.deb` | Enable the Linux development environment and its microphone permission; record and copy/paste manually across the ChromeOS boundary |
+
+For Linux, install PortAudio (`sudo apt install libportaudio2` on Debian/Ubuntu), then `sudo apt install ./FreeFlow-Linux-<version>-<arch>.deb` or use the matching AppImage. ChromeOS uses the Debian package inside its Linux environment. Run `uname -m` in Terminal: `x86_64` is x64 and `aarch64` is ARM64. AppImage may need FUSE. No root access is needed to run the application.
+
+On macOS, drag the app from the DMG into Applications. These preview builds are not Developer ID notarized. Enable microphone and input permissions in System Settings if prompted. Linux and macOS update checks open the release page rather than running a Windows installer.
+
+Existing Windows users retain their current settings and history. New OS integrations require real-machine testing; GitHub Actions verifies packaging and frozen backend startup, not microphone or cross-application input permissions.
+
+To run from source on Linux/macOS, install Python 3.12 and Node.js 22, install PortAudio on Linux, then run `./install.sh` and `./run.sh`. For packaging, install PyInstaller in `.venv` and run `npm run dist` in `desktop` on the target OS. Tag the matching package version as `v<version>` to publish all release assets plus SHA256SUMS.txt.
+
 - **Windows installer (v0.6.3)**: build it with `release.cmd` or `build-desktop.cmd` (output: `desktop\release\FreeFlow-Setup-0.6.3.exe`), or download `FreeFlow-Setup-0.6.3.exe` from the [GitHub Releases page](https://github.com/xAaronEXE/FreeFlow/releases/latest).
 - **Source code**: [github.com/xAaronEXE/FreeFlow](https://github.com/xAaronEXE/FreeFlow).
 

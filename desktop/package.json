@@ -2,7 +2,7 @@
   "name": "freeflow-desktop",
   "version": "0.6.3",
   "private": true,
-  "description": "FreeFlow: speak freely. Free, open-source, local-first dictation for Windows",
+  "description": "FreeFlow: speak freely. Free, open-source, local-first dictation for desktop",
   "main": "src/main.js",
   "author": "FreeFlow contributors",
   "license": "MIT",
@@ -10,9 +10,12 @@
     "start": "electron .",
     "smoke": "electron . --smoke",
     "backend:build": "node scripts/build-core.js",
-    "pack": "npm run backend:build && electron-builder --win --dir",
-    "dist": "npm run backend:build && electron-builder --win nsis",
-    "dist:portable": "npm run backend:build && electron-builder --win portable"
+    "pack": "npm run backend:build && electron-builder --dir --publish never",
+    "dist": "npm run backend:build && electron-builder --publish never",
+    "dist:portable": "npm run backend:build && electron-builder --win portable",
+    "dist:win": "npm run backend:build && electron-builder --win nsis --publish never",
+    "dist:linux": "npm run backend:build && electron-builder --linux deb AppImage --publish never",
+    "dist:mac": "npm run backend:build && electron-builder --mac dmg zip --publish never"
   },
   "devDependencies": {
     "electron": "45.8.2",
@@ -69,11 +72,52 @@
     },
     "portable": {
       "artifactName": "FreeFlow-Portable-${version}.${ext}"
+    },
+    "linux": {
+      "target": [
+        "deb",
+        "AppImage"
+      ],
+      "icon": "assets/icon.png",
+      "category": "Utility",
+      "maintainer": "FreeFlow contributors <xAaronEXE@users.noreply.github.com>",
+      "artifactName": "FreeFlow-Linux-${version}-${arch}.${ext}",
+      "executableName": "freeflow"
+    },
+    "deb": {
+      "depends": [
+        "libgtk-3-0",
+        "libnotify4",
+        "libnss3",
+        "libxss1",
+        "libxtst6",
+        "xdg-utils",
+        "libatspi2.0-0",
+        "libuuid1",
+        "libsecret-1-0",
+        "libasound2",
+        "libportaudio2"
+      ]
+    },
+    "mac": {
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "icon": "assets/icon.png",
+      "category": "public.app-category.productivity",
+      "artifactName": "FreeFlow-macOS-${version}-${arch}.${ext}",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "FreeFlow uses your microphone to transcribe speech locally."
+      }
     }
   },
   "overrides": {
     "minimatch@>=7 <11.0.8": "^11.0.8",
     "semver@>=7 <7.8.6": "^7.8.6",
     "tar@^7": "^8.0.2"
-  }
+  },
+  "homepage": "https://github.com/xAaronEXE/FreeFlow"
 }

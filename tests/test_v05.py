@@ -371,7 +371,7 @@ class PipelineV05Tests(EngineHarness):
         self.engine.start(hands_free=True)
         self.engine.commit()
         deadline = time.time() + 3.0
-        while time.time() < deadline and self.engine.state.value != "recording":
+        while time.time() < deadline and (len(self.captures) < 2 or not self.captures[-1].started or self.engine.state.value != "recording"):
             time.sleep(0.05)
         self.assertEqual(len(self.captures), 2)
         self.assertEqual(self.engine.state.value, "recording")

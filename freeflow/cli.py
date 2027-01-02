@@ -116,7 +116,7 @@ def cmd_diagnose(args) -> int:
     setup_logging(console=False)
     from .asr import LocalWhisperAsr
     from .audio import AudioCapture, list_input_devices
-    from .hotkey import format_combo, parse_combo
+    from .hotkey import format_combo, parse_combo, HotkeyStateMachine, KeyboardHotkeyListener
     from .inject import clipboard_accessible, IS_WINDOWS
 
     print(f"{APP_NAME} {__version__}")
@@ -160,15 +160,16 @@ def cmd_diagnose(args) -> int:
     else:
         report("Microphone capture", True, "skipped")
 
-    report("Clipboard access", clipboard_accessible() if IS_WINDOWS else False,
-           "ok" if IS_WINDOWS else "Windows only")
+    report("Clipboard access", clipboard_accessible() if IS_WINDOWS else True,
+           "ok" if IS_WINDOWS else "automatic paste not used on this OS")
 
     try:
-        import keyboard
-
-        handle = keyboard.hook(lambda _e: None, suppress=False)
-        time.sleep(0.15)
-        keyboard.unhook(handle)
+        listener = KeyboardHotkeyListener(HotkeyStateMachine(cfg.hotkey, cfg.hands_free_hotkey), lambda _e: None)
+        listener.start()
+        try:
+            time.sleep(0.15)
+        finally:
+            listener.stop()
         report("Global keyboard hook", True, "registered and removed")
     except Exception as exc:
         report("Global keyboard hook", False, str(exc))

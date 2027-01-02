@@ -16,7 +16,7 @@ const pyinstaller = isWindows
 if (!fs.existsSync(pyinstaller)) {
   console.error('PyInstaller was not found at ' + pyinstaller);
   console.error('Install it in the FreeFlow Python environment first:');
-  console.error('  .venv\\Scripts\\python.exe -m pip install pyinstaller');
+  console.error(isWindows ? '  .venv\\Scripts\\python.exe -m pip install pyinstaller' : '  .venv/bin/python -m pip install pyinstaller');
   process.exit(1);
 }
 

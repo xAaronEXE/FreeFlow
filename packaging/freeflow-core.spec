@@ -4,6 +4,7 @@
 #   .venv\Scripts\pyinstaller.exe --noconfirm --clean packaging\freeflow-core.spec
 
 from pathlib import Path
+import sys
 from PyInstaller.utils.hooks import collect_all, collect_dynamic_libs
 
 SPEC_DIR = Path(SPECPATH).resolve()
@@ -22,7 +23,7 @@ packages = [
     "av",
     "sounddevice",
     "websockets",
-    "keyboard",
+    "keyboard" if sys.platform == "win32" else "pynput",
     "huggingface_hub",
     "numpy",
     "cffi",
@@ -95,9 +96,9 @@ exe = EXE(
     entitlements_file=None,
     # Identify the engine as FreeFlow. Unsigned PyInstaller bootloaders without
     # version metadata are more likely to trip antivirus ML heuristics.
-    icon=str(PROJECT_ROOT / "desktop" / "assets" / "icon.ico"),
-    version=str(SPEC_DIR / "version_info.txt"),
-    manifest=str(SPEC_DIR / "freeflow-core.manifest"),
+    icon=str(PROJECT_ROOT / "desktop" / "assets" / "icon.ico") if sys.platform == "win32" else None,
+    version=str(SPEC_DIR / "version_info.txt") if sys.platform == "win32" else None,
+    manifest=str(SPEC_DIR / "freeflow-core.manifest") if sys.platform == "win32" else None,
 )
 coll = COLLECT(
     exe,

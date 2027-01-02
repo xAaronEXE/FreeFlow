@@ -240,7 +240,11 @@ def send_unicode_text(text: str, char_delay_s: float = 0.0008) -> bool:
 
 def current_foreground_handle() -> int:
     if not IS_WINDOWS:
-        return 0
+        try:
+            from .desktop_platform import foreground
+            return foreground()[2]
+        except Exception:
+            return 0
     try:
         return int(_user32.GetForegroundWindow() or 0)
     except Exception:
@@ -282,8 +286,7 @@ class TextInjector:
         if context is not None and context.restricted:
             return self._block_with_clipboard(text, "Insertion blocked in a password manager.")
         if not IS_WINDOWS:
-            return InsertResult(False, "unsupported",
-                                "Text insertion is only implemented on Windows in v0.1.")
+            return self._insert_non_windows(text, context, method)
         if context is not None and context.window_handle:
             try:
                 current = int(self.current_foreground_handle() or 0)
@@ -314,6 +317,24 @@ class TextInjector:
                     return result
                 log.warning("Clipboard paste failed: %s", result.message)
         return self._insert_type(text)
+
+    def _insert_non_windows(self, text: str, context: Context | None, method: str) -> InsertResult:
+        # Do not replace an unknown clipboard on another platform or type
+        # into an unverified window. The transcript remains in History.
+        from .desktop_platform import foreground, type_text
+        from .context import is_restricted_app
+        if method == "clipboard":
+            return InsertResult(False, "unsupported", "Automatic clipboard paste is Windows-only. Use Auto or Type, or copy from History.")
+        try:
+            name, title, handle = foreground()
+            if not name or not handle or not context or not context.window_handle or handle != context.window_handle:
+                return InsertResult(False, "blocked", "Cannot verify the target window. Copy the transcript from History.")
+            if is_restricted_app(name, title):
+                return InsertResult(False, "blocked", "Insertion blocked in a password manager. Use History to copy the text.")
+            type_text(text)
+            return InsertResult(True, "type", "")
+        except Exception as exc:
+            return InsertResult(False, "type", f"Desktop insertion unavailable: {exc}. Copy from History.")
 
     def _block_with_clipboard(self, text: str, reason: str) -> InsertResult:
         copied = False

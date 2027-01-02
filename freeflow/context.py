@@ -107,6 +107,12 @@ class ContextCollector:
                 window_handle = int(_user32.GetForegroundWindow() or 0)
             except Exception as exc:  # pragma: no cover - defensive
                 log.debug("Could not read foreground window: %s", exc)
+        else:
+            try:
+                from .desktop_platform import foreground
+                app_name, title, window_handle = foreground()
+            except Exception as exc:
+                log.debug("Could not read foreground window: %s", exc)
         terms: list[str] = []
         for term in dictionary_terms:
             term = str(term).strip()
